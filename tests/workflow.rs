@@ -82,3 +82,18 @@ fn deep_approval_is_bound_to_the_reviewed_plan() {
     assert_eq!(revised["stage"], "human_review");
     assert_eq!(revised["risk_approved"], false);
 }
+
+#[test]
+fn required_migration_checks_cannot_be_replaced_by_general_checks() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'general'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Migration of settings", "--path", "migrations", "--criterion",
+        "Settings can be restored", "--plan", "Run migration and rollback"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    repo.ok(&["approve-risk", id, task["task_digest"].as_str().unwrap()]);
+    let pending = parse(&repo.run(&["verify", id]));
+    let result = repo.run(&["verify", id, "--approve-config", pending["config_digest"].as_str().unwrap()]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Migration gate"));
+}

@@ -186,3 +186,16 @@ fn a_checkpoint_preserves_the_previous_plan_without_restoring_it() {
     assert_eq!(loaded["current"]["task"]["plan"], "Revised plan");
     assert_eq!(loaded["task_changed"], true);
 }
+
+#[test]
+fn text_context_deduplicates_content_and_stays_within_its_payload_budget() {
+    let repo = Repo::new();
+    repo.write("copy.md", "fixture search term\nfixture search term\n");
+    let exact = repo.ok(&["context", "fixture"]);
+    assert_eq!(exact["matches"].as_array().unwrap().len(), 1);
+    let budget = exact["payload_bytes"].as_u64().unwrap().to_string();
+    let limited = repo.ok(&["context", "fixture", "--budget", &budget]);
+    assert_eq!(limited["payload_bytes"], exact["payload_bytes"]);
+    let empty = repo.ok(&["context", "fixture", "--budget", "2"]);
+    assert_eq!(empty["payload_bytes"], 2);
+}

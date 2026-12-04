@@ -121,6 +121,9 @@ class Replay:
         return result
 
     def normalize(self, text):
+        name, _, round_number = self.root.name.rpartition("-")
+        if round_number.isdecimal():
+            text = re.sub(rf"\b{re.escape(self.root.name)}\b", name, text)
         text = text.replace(str(self.workspace), "<workspace>")
         text = re.sub(r"\btask-[A-Za-z0-9]{6}\b", "task-BENCH1", text)
         text = re.sub(r"\b[0-9a-f]{40,64}\b", "<digest>", text)

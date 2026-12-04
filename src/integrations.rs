@@ -18,21 +18,30 @@ pub fn install(project: &Project, host: Host) -> Result<Vec<PathBuf>> {
         Host::Claude => &[".claude"],
         Host::Both => &[".agents", ".claude"],
     };
-    let paths = directories.iter()
+    let paths = directories
+        .iter()
         .map(|directory| PathBuf::from(directory).join("skills/axiom/SKILL.md"))
         .collect::<Vec<_>>();
     for path in &paths {
         let absolute = project.root.join(path);
         ensure_real_path(&absolute)?;
         if absolute.exists() {
-            ensure!(fs::read_to_string(&absolute)? == SKILL, "existing skill differs: {}", path.display());
+            ensure!(
+                fs::read_to_string(&absolute)? == SKILL,
+                "existing skill differs: {}",
+                path.display()
+            );
         }
     }
     for path in &paths {
         let absolute = project.root.join(path);
         if !write_new(&absolute, SKILL.as_bytes())? {
             ensure_real_path(&absolute)?;
-            ensure!(fs::read_to_string(&absolute)? == SKILL, "existing skill differs: {}", path.display());
+            ensure!(
+                fs::read_to_string(&absolute)? == SKILL,
+                "existing skill differs: {}",
+                path.display()
+            );
         }
     }
     Ok(paths)

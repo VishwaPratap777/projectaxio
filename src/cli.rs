@@ -14,7 +14,10 @@ use crate::{
 use anyhow::{ensure, Result};
 use clap::{Args, Parser, Subcommand};
 use serde_json::{json, Value};
-use std::{path::{Component, Path}, process::ExitCode};
+use std::{
+    path::{Component, Path},
+    process::ExitCode,
+};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -90,7 +93,11 @@ enum Action {
         budget: usize,
     },
     /// Save a project note with a committed source reference.
-    Remember { topic: Topic, note: String, source: std::path::PathBuf },
+    Remember {
+        topic: Topic,
+        note: String,
+        source: std::path::PathBuf,
+    },
     /// Find saved project notes and see whether their sources changed.
     Memory {
         query: String,
@@ -152,14 +159,25 @@ fn described_task(project: &Project, task: Task) -> Result<Value> {
 fn normalize_paths(paths: Vec<String>) -> Result<Vec<String>> {
     let mut normalized = Vec::new();
     for path in paths {
-        ensure!(!path.is_empty() && Path::new(&path).components().all(|component| {
-            matches!(component, Component::Normal(_) | Component::CurDir)
-        }), "scope path must be relative to the project: {path}");
-        let parts = Path::new(&path).components().filter_map(|component| match component {
-            Component::Normal(part) => part.to_str(),
-            _ => None,
-        }).collect::<Vec<_>>();
-        normalized.push(if parts.is_empty() { ".".into() } else { parts.join("/") });
+        ensure!(
+            !path.is_empty()
+                && Path::new(&path).components().all(|component| {
+                    matches!(component, Component::Normal(_) | Component::CurDir)
+                }),
+            "scope path must be relative to the project: {path}"
+        );
+        let parts = Path::new(&path)
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(part) => part.to_str(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        normalized.push(if parts.is_empty() {
+            ".".into()
+        } else {
+            parts.join("/")
+        });
     }
     normalized.sort();
     normalized.dedup();
@@ -167,7 +185,10 @@ fn normalize_paths(paths: Vec<String>) -> Result<Vec<String>> {
 }
 
 fn validate_text(values: &[String]) -> Result<()> {
-    ensure!(values.iter().all(|value| !value.trim().is_empty()), "entries must contain text");
+    ensure!(
+        values.iter().all(|value| !value.trim().is_empty()),
+        "entries must contain text"
+    );
     Ok(())
 }
 
@@ -175,9 +196,18 @@ fn open(project: &Project, kind: Kind, args: OpenTask) -> Result<Value> {
     let scope = normalize_paths(args.path)?;
     validate_text(&args.criterion)?;
     project.config()?;
-    described_task(project, Task::create(
-        project, kind, args.summary, scope, args.criterion, args.plan, args.mode,
-    )?)
+    described_task(
+        project,
+        Task::create(
+            project,
+            kind,
+            args.summary,
+            scope,
+            args.criterion,
+            args.plan,
+            args.mode,
+        )?,
+    )
 }
 
 pub fn run() -> Result<ExitCode> {
@@ -198,7 +228,14 @@ pub fn run() -> Result<ExitCode> {
         Action::Build(args) => open(&project, Kind::Feature, args)?,
         Action::Fix(args) => open(&project, Kind::Bug, args)?,
         Action::Plan(args) => open(&project, Kind::Plan, args)?,
-        Action::Specify { id, path, criterion, plan, root_cause, criterion_checks } => {
+        Action::Specify {
+            id,
+            path,
+            criterion,
+            plan,
+            root_cause,
+            criterion_checks,
+        } => {
             let path = normalize_paths(path)?;
             validate_text(&criterion)?;
             if let Some(cause) = &root_cause {
@@ -208,7 +245,8 @@ pub fn run() -> Result<ExitCode> {
             let mut task = Task::load(&project, &id)?;
             if !path.is_empty() {
                 task.scope = path;
-                task.route = policy::route(task.kind, &task.summary, &task.scope, Some(task.route.mode));
+                task.route =
+                    policy::route(task.kind, &task.summary, &task.scope, Some(task.route.mode));
             }
             if !criterion.is_empty() {
                 task.criteria = criterion;
@@ -223,11 +261,18 @@ pub fn run() -> Result<ExitCode> {
             if !criterion_checks.is_empty() {
                 let (config, _) = project.config()?;
                 for mapping in criterion_checks {
-                    let (number, check) = mapping.split_once('=')
-                        .ok_or_else(|| anyhow::anyhow!("criterion check must have format N=check-name"))?;
+                    let (number, check) = mapping.split_once('=').ok_or_else(|| {
+                        anyhow::anyhow!("criterion check must have format N=check-name")
+                    })?;
                     let index: usize = number.parse()?;
-                    ensure!((1..=task.criteria.len()).contains(&index), "criterion does not exist: {index}");
-                    ensure!(config.checks.iter().any(|entry| entry.name == check), "unknown check: {check}");
+                    ensure!(
+                        (1..=task.criteria.len()).contains(&index),
+                        "criterion does not exist: {index}"
+                    );
+                    ensure!(
+                        config.checks.iter().any(|entry| entry.name == check),
+                        "unknown check: {check}"
+                    );
                     task.criterion_checks.insert(index, check.into());
                 }
             }
@@ -239,7 +284,10 @@ pub fn run() -> Result<ExitCode> {
             let task = Task::load(&project, &id)?;
             json!({ "spec": spec::export(&project, &task)? })
         }
-        Action::ApproveRisk { id, reviewed_digest } => {
+        Action::ApproveRisk {
+            id,
+            reviewed_digest,
+        } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
             approval::record(&project, &task, reviewed_digest)?;
@@ -262,9 +310,16 @@ pub fn run() -> Result<ExitCode> {
                 described_task(&project, task)?
             }
         }
-        Action::Context { query, budget, task } => {
+        Action::Context {
+            query,
+            budget,
+            task,
+        } => {
             let task = task.map(|id| Task::load(&project, &id)).transpose()?;
-            let default = task.as_ref().map_or(Mode::Standard, |task| task.route.mode).context_budget();
+            let default = task
+                .as_ref()
+                .map_or(Mode::Standard, |task| task.route.mode)
+                .context_budget();
             let budget = budget.unwrap_or(default);
             let matches = context::search(&project, &query, budget)?;
             let bytes = serde_json::to_vec(&matches)?.len();
@@ -278,7 +333,10 @@ pub fn run() -> Result<ExitCode> {
         Action::Index { search } => {
             let mut index = Index::open(&project)?;
             let refresh = index.refresh(&project)?;
-            let matches = search.as_deref().map(|phrase| index.search(phrase)).transpose()?;
+            let matches = search
+                .as_deref()
+                .map(|phrase| index.search(phrase))
+                .transpose()?;
             json!({ "refresh": refresh, "matches": matches })
         }
         Action::Symbol { name, budget } => {
@@ -286,10 +344,14 @@ pub fn run() -> Result<ExitCode> {
             index.refresh(&project)?;
             json!({ "definitions": index.packet(&project, &name, budget)?, "syntactic_calls": index.calls(&name)? })
         }
-        Action::Remember { topic, note, source } =>
-            json!({ "note": memory::remember(&project, topic, note, source)? }),
-        Action::Memory { query, limit } =>
-            json!({ "notes": memory::find(&project, &query, limit)? }),
+        Action::Remember {
+            topic,
+            note,
+            source,
+        } => json!({ "note": memory::remember(&project, topic, note, source)? }),
+        Action::Memory { query, limit } => {
+            json!({ "notes": memory::find(&project, &query, limit)? })
+        }
         Action::Verify { id, approve_config } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
@@ -326,7 +388,10 @@ pub fn run() -> Result<ExitCode> {
         Action::Review { id } => {
             let task = Task::load(&project, &id)?;
             let changed = verify::changed_files(&project, &task.base_revision)?;
-            let paths = changed.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            let paths = changed
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
             let route = policy::route(task.kind, &task.summary, &paths, Some(task.route.mode));
             json!({ "task_id": id, "changed_paths": changed, "route": route })
         }
@@ -335,10 +400,25 @@ pub fn run() -> Result<ExitCode> {
             json!({ "task_id": id, "verification": verify::stats(&project, &task)?,
                 "usage": usage::read(&project, &task)? })
         }
-        Action::RecordUsage { id, provider, input, output, cached_input } => {
+        Action::RecordUsage {
+            id,
+            provider,
+            input,
+            output,
+            cached_input,
+        } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
-            usage::set_provider_totals(&project, &task, Tokens { provider, input, output, cached_input })?;
+            usage::set_provider_totals(
+                &project,
+                &task,
+                Tokens {
+                    provider,
+                    input,
+                    output,
+                    cached_input,
+                },
+            )?;
             json!({ "usage": usage::read(&project, &task)? })
         }
         Action::Doctor => {
@@ -351,6 +431,13 @@ pub fn run() -> Result<ExitCode> {
             })
         }
     };
-    println!("{}", serde_json::to_string_pretty(&json!({ "version": 1, "result": payload }))?);
-    Ok(if success { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({ "version": 1, "result": payload }))?
+    );
+    Ok(if success {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }

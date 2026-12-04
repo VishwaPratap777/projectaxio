@@ -14,7 +14,10 @@ pub struct Match {
 
 pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match>> {
     ensure!(!query.trim().is_empty(), "search query is empty");
-    ensure!((2..=20_000).contains(&budget), "byte budget must be between 2 and 20000");
+    ensure!(
+        (2..=20_000).contains(&budget),
+        "byte budget must be between 2 and 20000"
+    );
     let query = query.to_lowercase();
     let mut matches = Vec::new();
     let mut seen = HashSet::new();
@@ -31,7 +34,11 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
             if seen.contains(&excerpt) {
                 continue;
             }
-            let item = Match { path: path.clone(), line: index + 1, text: excerpt };
+            let item = Match {
+                path: path.clone(),
+                line: index + 1,
+                text: excerpt,
+            };
             let size = serde_json::to_vec(&item)?.len() + usize::from(!matches.is_empty());
             if size > remaining {
                 continue;
@@ -50,15 +57,21 @@ pub fn files(project: &Project) -> Result<Vec<PathBuf>> {
     } else {
         Vec::new()
     };
-    Ok(project.files()?.into_iter()
+    Ok(project
+        .files()?
+        .into_iter()
         .filter(|path| !sensitive(path) && !excluded.iter().any(|prefix| path.starts_with(prefix)))
         .collect())
 }
 
 pub fn source(project: &Project, path: &std::path::Path) -> Result<Option<String>> {
-    ensure!(path.is_relative() && path.components().all(|component| {
-        matches!(component, std::path::Component::Normal(_))
-    }), "source path must resolve inside the repository");
+    ensure!(
+        path.is_relative()
+            && path
+                .components()
+                .all(|component| { matches!(component, std::path::Component::Normal(_)) }),
+        "source path must resolve inside the repository"
+    );
     if sensitive(path) {
         return Ok(None);
     }
@@ -81,8 +94,14 @@ pub fn source(project: &Project, path: &std::path::Path) -> Result<Option<String
 fn sensitive(path: &std::path::Path) -> bool {
     path.components().any(|part| {
         let part = part.as_os_str().to_string_lossy().to_lowercase();
-        part == ".env" || part.starts_with(".env.") ||
-            matches!(part.as_str(), ".aws" | ".ssh" | ".git" | ".npmrc" | "credentials") ||
-            [".pem", ".key", ".p12", ".pfx"].iter().any(|suffix| part.ends_with(suffix))
+        part == ".env"
+            || part.starts_with(".env.")
+            || matches!(
+                part.as_str(),
+                ".aws" | ".ssh" | ".git" | ".npmrc" | "credentials"
+            )
+            || [".pem", ".key", ".p12", ".pfx"]
+                .iter()
+                .any(|suffix| part.ends_with(suffix))
     })
 }

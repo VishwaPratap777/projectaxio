@@ -1,8 +1,17 @@
-use crate::{context, project::{digest, ensure_real_path, Project}, syntax};
+use crate::{
+    context,
+    project::{digest, ensure_real_path, Project},
+    syntax,
+};
 use anyhow::{ensure, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
-use std::{collections::HashSet, fs, path::{Path, PathBuf}, time::Duration};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 const SCHEMA: &str = include_str!("../assets/sql/index.sql");
 
@@ -59,24 +68,40 @@ impl Index {
             let key = path.to_str().context("source path is not UTF-8")?;
             let hash = digest(source.as_bytes());
             seen.insert(key.to_owned());
-            let previous: Option<String> = transaction.query_row(
-                "SELECT content_sha FROM source WHERE path = ?1", [key], |row| row.get(0),
-            ).optional()?;
+            let previous: Option<String> = transaction
+                .query_row(
+                    "SELECT content_sha FROM source WHERE path = ?1",
+                    [key],
+                    |row| row.get(0),
+                )
+                .optional()?;
             if previous.as_ref() == Some(&hash) {
                 stats.unchanged += 1;
                 continue;
             }
             transaction.execute("DELETE FROM source WHERE path = ?1", [key])?;
             transaction.execute("DELETE FROM source_fts WHERE path = ?1", [key])?;
-            transaction.execute("INSERT INTO source (path, content_sha) VALUES (?1, ?2)", params![key, hash])?;
-            transaction.execute("INSERT INTO source_fts (path, body) VALUES (?1, ?2)", params![key, source])?;
+            transaction.execute(
+                "INSERT INTO source (path, content_sha) VALUES (?1, ?2)",
+                params![key, hash],
+            )?;
+            transaction.execute(
+                "INSERT INTO source_fts (path, body) VALUES (?1, ?2)",
+                params![key, source],
+            )?;
             if let Some(language) = syntax::language(&path) {
                 let mut statement = transaction.prepare(
                     "INSERT INTO symbol (path, name, kind, first_line, last_line) VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?;
                 let syntax = syntax::parse(language, &source)?;
                 for definition in syntax.definitions {
-                    statement.execute(params![key, definition.name, definition.kind, definition.first_line, definition.last_line])?;
+                    statement.execute(params![
+                        key,
+                        definition.name,
+                        definition.kind,
+                        definition.first_line,
+                        definition.last_line
+                    ])?;
                 }
                 let mut insert_call = transaction.prepare(
                     "INSERT INTO call_site (path, name, source_line) VALUES (?1, ?2, ?3)",
@@ -109,23 +134,30 @@ impl Index {
             "SELECT path, name, kind, first_line, last_line FROM symbol WHERE name = ?1
              ORDER BY path COLLATE BINARY, first_line LIMIT 40",
         )?;
-        let results = query.query_map([name], |row| Ok(Symbol {
-            path: PathBuf::from(row.get::<_, String>(0)?),
-            name: row.get(1)?,
-            kind: row.get(2)?,
-            first_line: row.get(3)?,
-            last_line: row.get(4)?,
-            excerpt: None,
-        }))?;
+        let results = query.query_map([name], |row| {
+            Ok(Symbol {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                name: row.get(1)?,
+                kind: row.get(2)?,
+                first_line: row.get(3)?,
+                last_line: row.get(4)?,
+                excerpt: None,
+            })
+        })?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     pub fn packet(&self, project: &Project, name: &str, budget: usize) -> Result<Vec<Symbol>> {
-        ensure!((2..=20_000).contains(&budget), "symbol byte budget must be between 2 and 20000");
+        ensure!(
+            (2..=20_000).contains(&budget),
+            "symbol byte budget must be between 2 and 20000"
+        );
         let mut remaining = budget - 2;
         let mut result = Vec::new();
         for mut symbol in self.symbols(name)? {
-            let Some(content) = context::source(project, &symbol.path)? else { continue; };
+            let Some(content) = context::source(project, &symbol.path)? else {
+                continue;
+            };
             let hash: String = self.0.query_row(
                 "SELECT content_sha FROM source WHERE path = ?1",
                 [symbol.path.to_string_lossy().as_ref()],
@@ -134,10 +166,19 @@ impl Index {
             if digest(content.as_bytes()) != hash {
                 continue;
             }
-            let text = content.lines().skip(symbol.first_line.saturating_sub(1))
-                .take(symbol.last_line.saturating_sub(symbol.first_line).saturating_add(1).min(60))
+            let text = content
+                .lines()
+                .skip(symbol.first_line.saturating_sub(1))
+                .take(
+                    symbol
+                        .last_line
+                        .saturating_sub(symbol.first_line)
+                        .saturating_add(1)
+                        .min(60),
+                )
                 .flat_map(|line| line.chars().take(240).chain(std::iter::once('\n')))
-                .take(2500).collect();
+                .take(2500)
+                .collect();
             symbol.excerpt = Some(text);
             let separator = usize::from(!result.is_empty());
             let mut size = serde_json::to_vec(&symbol)?.len() + separator;
@@ -158,10 +199,12 @@ impl Index {
             "SELECT DISTINCT path, source_line FROM call_site WHERE name = ?1
              ORDER BY path COLLATE BINARY, source_line LIMIT 40",
         )?;
-        let results = query.query_map([name], |row| Ok(CallSite {
-            path: PathBuf::from(row.get::<_, String>(0)?),
-            line: row.get(1)?,
-        }))?;
+        let results = query.query_map([name], |row| {
+            Ok(CallSite {
+                path: PathBuf::from(row.get::<_, String>(0)?),
+                line: row.get(1)?,
+            })
+        })?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 

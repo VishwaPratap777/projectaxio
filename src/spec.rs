@@ -1,10 +1,16 @@
-use crate::{project::{atomic_write, Project}, task::Task};
+use crate::{
+    project::{atomic_write, Project},
+    task::Task,
+};
 use anyhow::Result;
 use std::path::PathBuf;
 
 pub fn export(project: &Project, task: &Task) -> Result<PathBuf> {
     let path = project.state.join("specs").join(format!("{}.md", task.id));
-    let mut document = format!("# {}\n\n{}\n\nRevision: {}\n\n", task.id, task.summary, task.base_revision);
+    let mut document = format!(
+        "# {}\n\n{}\n\nRevision: {}\n\n",
+        task.id, task.summary, task.base_revision
+    );
     document.push_str("## Scope\n\n");
     for item in &task.scope {
         document.push_str(&format!("- {item}\n"));

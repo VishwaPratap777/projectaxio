@@ -45,9 +45,23 @@ pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode
     let mut reasons = vec![format!("Default for {kind:?}")];
     let summary = summary.to_ascii_lowercase();
     for (label, signals) in [
-        ("database", &["migration", "schema change", "drop table"][..]),
-        ("security", &["authorization", "authentication", "access control", "credentials"][..]),
-        ("architecture", &["breaking change", "architecture", "irreversible"][..]),
+        (
+            "database",
+            &["migration", "schema change", "drop table"][..],
+        ),
+        (
+            "security",
+            &[
+                "authorization",
+                "authentication",
+                "access control",
+                "credentials",
+            ][..],
+        ),
+        (
+            "architecture",
+            &["breaking change", "architecture", "irreversible"][..],
+        ),
     ] {
         if signals.iter().any(|signal| summary.contains(signal)) {
             mode = Mode::Deep;
@@ -56,9 +70,11 @@ pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode
     }
     for path in paths {
         let path = path.to_ascii_lowercase();
-        if path.split('/').any(|part| {
-            matches!(part, "migrations" | "auth" | "permissions" | "security")
-        }) || path.ends_with("/schema.sql") || path == "schema.sql"
+        if path
+            .split('/')
+            .any(|part| matches!(part, "migrations" | "auth" | "permissions" | "security"))
+            || path.ends_with("/schema.sql")
+            || path == "schema.sql"
         {
             mode = Mode::Deep;
             reasons.push(format!("Sensitive path: {path}"));
@@ -73,24 +89,45 @@ pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode
         }
     }
     let database_path = paths.iter().any(|path| {
-        path.to_ascii_lowercase().split('/').any(|part| matches!(part, "migrations" | "schema.sql"))
+        path.to_ascii_lowercase()
+            .split('/')
+            .any(|part| matches!(part, "migrations" | "schema.sql"))
     });
     let security_path = paths.iter().any(|path| {
-        path.to_ascii_lowercase().split('/').any(|part| matches!(part, "auth" | "permissions" | "security"))
+        path.to_ascii_lowercase()
+            .split('/')
+            .any(|part| matches!(part, "auth" | "permissions" | "security"))
     });
-    if database_path || reasons.iter().any(|reason| reason == "Request indicates database risk") {
+    if database_path
+        || reasons
+            .iter()
+            .any(|reason| reason == "Request indicates database risk")
+    {
         required_checks.extend([CheckCategory::Migration, CheckCategory::Rollback]);
     }
-    if security_path || reasons.iter().any(|reason| reason == "Request indicates security risk") {
+    if security_path
+        || reasons
+            .iter()
+            .any(|reason| reason == "Request indicates security risk")
+    {
         required_checks.push(CheckCategory::Security);
     }
-    if ["api change", "api contract", "breaking change"].iter().any(|signal| summary.contains(signal)) ||
-        paths.iter().any(|path| path.ends_with("openapi.yaml") || path.ends_with("openapi.json")) {
+    if ["api change", "api contract", "breaking change"]
+        .iter()
+        .any(|signal| summary.contains(signal))
+        || paths
+            .iter()
+            .any(|path| path.ends_with("openapi.yaml") || path.ends_with("openapi.json"))
+    {
         mode = mode.max(Mode::Standard);
         required_checks.push(CheckCategory::ApiCompatibility);
         reasons.push("API contract requires compatibility checks".into());
     }
-    Route { mode, reasons, required_checks }
+    Route {
+        mode,
+        reasons,
+        required_checks,
+    }
 }
 
 #[cfg(test)]
@@ -99,9 +136,17 @@ mod tests {
 
     #[test]
     fn risk_overrides_fast_mode() {
-        let result = route(Kind::Bug, "Rename a column", &["db/migrations/01.sql".into()], Some(Mode::Fast));
+        let result = route(
+            Kind::Bug,
+            "Rename a column",
+            &["db/migrations/01.sql".into()],
+            Some(Mode::Fast),
+        );
         assert_eq!(result.mode, Mode::Deep);
-        assert!(result.reasons.iter().any(|reason| reason.contains("Sensitive path")));
+        assert!(result
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("Sensitive path")));
     }
 
     #[test]

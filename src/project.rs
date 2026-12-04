@@ -1,7 +1,12 @@
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fs, io::Write, path::{Path, PathBuf}, process::{Command, Output}};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
 use tempfile::NamedTempFile;
 
 pub const CONFIG_TEMPLATE: &str = "# Verification commands are configured locally.\nchecks = []\n";
@@ -48,7 +53,9 @@ pub struct Project {
 
 impl Project {
     pub fn discover() -> Result<Self> {
-        let output = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()?;
+        let output = Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .output()?;
         anyhow::ensure!(output.status.success(), "run Axiom inside a Git worktree");
         let raw = String::from_utf8(output.stdout)?;
         let root = PathBuf::from(raw.strip_suffix('\n').unwrap_or(&raw));
@@ -60,7 +67,10 @@ impl Project {
     pub fn init(&self) -> Result<()> {
         fs::create_dir_all(&self.state)?;
         write_new(&self.state.join("config.toml"), CONFIG_TEMPLATE.as_bytes())?;
-        write_new(&self.state.join(".gitignore"), b"/tasks/\n/evidence/\n/checkpoints/\n/index/\n")?;
+        write_new(
+            &self.state.join(".gitignore"),
+            b"/tasks/\n/evidence/\n/checkpoints/\n/index/\n",
+        )?;
         Ok(())
     }
 
@@ -72,31 +82,57 @@ impl Project {
         let mut names = std::collections::HashSet::new();
         for check in &config.checks {
             anyhow::ensure!(!check.name.trim().is_empty(), "check name is empty");
-            anyhow::ensure!(names.insert(&check.name), "duplicate check name: {}", check.name);
-            anyhow::ensure!((1..=3600).contains(&check.timeout_seconds), "check timeout must be between 1 and 3600 seconds");
             anyhow::ensure!(
-                check.argv.first().is_some_and(|program| !program.trim().is_empty()),
-                "check {} has no executable", check.name
+                names.insert(&check.name),
+                "duplicate check name: {}",
+                check.name
+            );
+            anyhow::ensure!(
+                (1..=3600).contains(&check.timeout_seconds),
+                "check timeout must be between 1 and 3600 seconds"
+            );
+            anyhow::ensure!(
+                check
+                    .argv
+                    .first()
+                    .is_some_and(|program| !program.trim().is_empty()),
+                "check {} has no executable",
+                check.name
             );
         }
         Ok((config, digest(raw.as_bytes())))
     }
 
     pub fn git(&self, arguments: &[&str]) -> Result<Output> {
-        let output = Command::new("git").current_dir(&self.root).args(arguments).output()?;
+        let output = Command::new("git")
+            .current_dir(&self.root)
+            .args(arguments)
+            .output()?;
         if !output.status.success() {
-            bail!("git {} failed: {}", arguments.join(" "), String::from_utf8_lossy(&output.stderr).trim());
+            bail!(
+                "git {} failed: {}",
+                arguments.join(" "),
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
         }
         Ok(output)
     }
 
     pub fn head(&self) -> Result<String> {
-        let output = self.git(&["rev-parse", "--verify", "HEAD"]).context("create an initial Git commit before opening a task")?;
+        let output = self
+            .git(&["rev-parse", "--verify", "HEAD"])
+            .context("create an initial Git commit before opening a task")?;
         Ok(String::from_utf8(output.stdout)?.trim().into())
     }
 
     pub fn files(&self) -> Result<Vec<PathBuf>> {
-        let output = self.git(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
+        let output = self.git(&[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ])?;
         let mut paths = String::from_utf8(output.stdout)?
             .split_terminator('\0')
             .filter(|path| !path.starts_with(".devflow/"))
@@ -111,7 +147,11 @@ impl Project {
 pub fn ensure_real_path(path: &Path) -> Result<()> {
     for component in path.ancestors() {
         if let Ok(metadata) = component.symlink_metadata() {
-            anyhow::ensure!(!metadata.file_type().is_symlink(), "refusing symbolic link: {}", component.display());
+            anyhow::ensure!(
+                !metadata.file_type().is_symlink(),
+                "refusing symbolic link: {}",
+                component.display()
+            );
         }
     }
     Ok(())

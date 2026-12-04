@@ -1,5 +1,9 @@
 use serde_json::Value;
-use std::{fs, path::Path, process::{Command, Output}};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
 use tempfile::TempDir;
 
 pub struct Repo {
@@ -8,7 +12,9 @@ pub struct Repo {
 
 impl Repo {
     pub fn new() -> Self {
-        let repo = Self { directory: tempfile::tempdir().unwrap() };
+        let repo = Self {
+            directory: tempfile::tempdir().unwrap(),
+        };
         repo.git(&["init", "-b", "main"]);
         repo.git(&["config", "user.name", "Axiom Tests"]);
         repo.git(&["config", "user.email", "axiom-tests@example.invalid"]);
@@ -29,17 +35,33 @@ impl Repo {
     }
 
     fn git(&self, args: &[&str]) {
-        let output = Command::new("git").current_dir(self.path()).args(args).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = Command::new("git")
+            .current_dir(self.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     pub fn run(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_axiom")).current_dir(self.path()).args(args).output().unwrap()
+        Command::new(env!("CARGO_BIN_EXE_axiom"))
+            .current_dir(self.path())
+            .args(args)
+            .output()
+            .unwrap()
     }
 
     pub fn ok(&self, args: &[&str]) -> Value {
         let output = self.run(args);
-        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         parse(&output)
     }
 }

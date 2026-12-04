@@ -48,20 +48,31 @@ pub struct Evidence {
 
 impl Evidence {
     pub fn acceptance_verified(&self, task: &Task) -> bool {
-        self.passed() && !task.criteria.is_empty() && (1..=task.criteria.len()).all(|index| {
-            task.criterion_checks.get(&index).is_some_and(|name| {
-                self.checks.iter().any(|check| &check.name == name && matches!(check.status, Status::Passed))
+        self.passed()
+            && !task.criteria.is_empty()
+            && (1..=task.criteria.len()).all(|index| {
+                task.criterion_checks.get(&index).is_some_and(|name| {
+                    self.checks
+                        .iter()
+                        .any(|check| &check.name == name && matches!(check.status, Status::Passed))
+                })
             })
-        })
     }
 
     pub fn passed(&self) -> bool {
-        !self.checks.is_empty() && self.checks.iter().all(|check| matches!(check.status, Status::Passed))
+        !self.checks.is_empty()
+            && self
+                .checks
+                .iter()
+                .all(|check| matches!(check.status, Status::Passed))
     }
 }
 
 pub fn changed_files(project: &Project, base: &str) -> Result<Vec<PathBuf>> {
-    ensure!(matches!(base.len(), 40 | 64) && base.bytes().all(|byte| byte.is_ascii_hexdigit()), "invalid base revision");
+    ensure!(
+        matches!(base.len(), 40 | 64) && base.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "invalid base revision"
+    );
     let tracked = project.git(&["diff", "--name-only", "-z", "--no-renames", base, "--"])?;
     let untracked = project.git(&["ls-files", "-z", "--others", "--exclude-standard"])?;
     let mut paths = Vec::new();
@@ -83,15 +94,30 @@ fn scope_matches(path: &Path, scope: &str) -> bool {
 
 fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> {
     let changed = changed_files(project, &task.base_revision)?;
-    let changed_strings = changed.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
-    let route = policy::route(task.kind, &task.summary, &changed_strings, Some(task.route.mode));
-    ensure!(route.mode != Mode::Deep || task.route.mode == Mode::Deep,
-        "worktree has high-risk changes; update the task scope and obtain human review");
-    let outside = changed.iter()
+    let changed_strings = changed
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect::<Vec<_>>();
+    let route = policy::route(
+        task.kind,
+        &task.summary,
+        &changed_strings,
+        Some(task.route.mode),
+    );
+    ensure!(
+        route.mode != Mode::Deep || task.route.mode == Mode::Deep,
+        "worktree has high-risk changes; update the task scope and obtain human review"
+    );
+    let outside = changed
+        .iter()
         .filter(|path| !task.scope.iter().any(|scope| scope_matches(path, scope)))
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>();
-    ensure!(outside.is_empty(), "changes outside recorded scope: {}", outside.join(", "));
+    ensure!(
+        outside.is_empty(),
+        "changes outside recorded scope: {}",
+        outside.join(", ")
+    );
     if task.route.mode == Mode::Deep {
         ensure!(route.required_checks.iter().all(|category| task.route.required_checks.contains(category)),
             "the diff introduces an unapproved engineering gate; update the task with the affected paths");
@@ -149,7 +175,10 @@ fn fingerprint(project: &Project) -> Result<String> {
 }
 
 fn evidence_path(project: &Project, task: &Task) -> PathBuf {
-    project.state.join("evidence").join(format!("{}.json", task.id))
+    project
+        .state
+        .join("evidence")
+        .join(format!("{}.json", task.id))
 }
 
 #[derive(Debug)]
@@ -172,9 +201,12 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
         Err(error) => return Err(error.into()),
     };
     let (_, config_digest) = project.config()?;
-    if evidence.schema_version != 1 || evidence.task_id != task.id ||
-        evidence.task_digest != task.digest()? || evidence.config_digest != config_digest ||
-        evidence.revision != project.head()? || evidence.worktree_digest != fingerprint(project)?
+    if evidence.schema_version != 1
+        || evidence.task_id != task.id
+        || evidence.task_digest != task.digest()?
+        || evidence.config_digest != config_digest
+        || evidence.revision != project.head()?
+        || evidence.worktree_digest != fingerprint(project)?
     {
         return Err(StaleEvidence.into());
     }
@@ -191,21 +223,38 @@ pub struct Stats {
 pub fn stats(project: &Project, task: &Task) -> Result<Option<Stats>> {
     Ok(inspect(project, task)?.map(|evidence| Stats {
         checks: evidence.checks.len(),
-        passed: evidence.checks.iter().filter(|check| matches!(check.status, Status::Passed)).count(),
-        total_duration_ms: evidence.checks.iter().fold(0_u64, |total, check| total.saturating_add(check.duration_ms)),
+        passed: evidence
+            .checks
+            .iter()
+            .filter(|check| matches!(check.status, Status::Passed))
+            .count(),
+        total_duration_ms: evidence.checks.iter().fold(0_u64, |total, check| {
+            total.saturating_add(check.duration_ms)
+        }),
     }))
 }
 
 pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     let approved_risk = task.route.mode == Mode::Deep && approval::matches(project, task)?;
-    ensure!(task.stage_with_approval(approved_risk) == "implement", "task must reach implementation before verification");
+    ensure!(
+        task.stage_with_approval(approved_risk) == "implement",
+        "task must reach implementation before verification"
+    );
     let required = validate_scope(project, task)?;
     let (config, config_digest) = project.config()?;
-    ensure!(config_digest == approved, "approval does not match current configuration digest");
-    ensure!(!config.checks.is_empty(), "no verification checks configured");
+    ensure!(
+        config_digest == approved,
+        "approval does not match current configuration digest"
+    );
+    ensure!(
+        !config.checks.is_empty(),
+        "no verification checks configured"
+    );
     for category in required {
-        ensure!(config.checks.iter().any(|check| check.category == category),
-            "no verification command is configured for the {category:?} gate");
+        ensure!(
+            config.checks.iter().any(|check| check.category == category),
+            "no verification command is configured for the {category:?} gate"
+        );
     }
     let revision = project.head()?;
     let worktree_digest = fingerprint(project)?;
@@ -214,9 +263,15 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     // An attempted rerun supersedes an earlier receipt even if the process is interrupted.
     let path = evidence_path(project, task);
     let unavailable = Evidence {
-        schema_version: 1, task_id: task.id.clone(), task_digest: task_digest.clone(),
-        config_digest: config_digest.clone(), revision: revision.clone(), worktree_digest: worktree_digest.clone(),
-        started_at, finished_at: started_at, checks: Vec::new(),
+        schema_version: 1,
+        task_id: task.id.clone(),
+        task_digest: task_digest.clone(),
+        config_digest: config_digest.clone(),
+        revision: revision.clone(),
+        worktree_digest: worktree_digest.clone(),
+        started_at,
+        finished_at: started_at,
+        checks: Vec::new(),
     };
     atomic_write(&path, &serde_json::to_vec_pretty(&unavailable)?)?;
     let mut checks = Vec::new();
@@ -243,12 +298,22 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
         });
     }
     let config_after = fs::read(project.state.join("config.toml"))?;
-    ensure!(task_digest == Task::load(project, &task.id)?.digest()? &&
-        worktree_digest == fingerprint(project)? && config_digest == digest(&config_after),
-        "task, worktree, or configuration changed while checks ran");
+    ensure!(
+        task_digest == Task::load(project, &task.id)?.digest()?
+            && worktree_digest == fingerprint(project)?
+            && config_digest == digest(&config_after),
+        "task, worktree, or configuration changed while checks ran"
+    );
     let evidence = Evidence {
-        schema_version: 1, task_id: task.id.clone(), task_digest, config_digest, revision, worktree_digest,
-        started_at, finished_at: epoch()?, checks,
+        schema_version: 1,
+        task_id: task.id.clone(),
+        task_digest,
+        config_digest,
+        revision,
+        worktree_digest,
+        started_at,
+        finished_at: epoch()?,
+        checks,
     };
     atomic_write(&path, &serde_json::to_vec_pretty(&evidence)?)?;
     Ok(evidence)
@@ -265,7 +330,11 @@ fn wait_for_check(mut child: Child, timeout: Duration) -> (Status, Option<i32>) 
                 continue;
             }
             _ => {
-                let status = if started.elapsed() >= timeout { Status::TimedOut } else { Status::Unavailable };
+                let status = if started.elapsed() >= timeout {
+                    Status::TimedOut
+                } else {
+                    Status::Unavailable
+                };
                 let _ = child.kill();
                 let _ = child.wait();
                 return (status, None);

@@ -13,16 +13,33 @@ struct Receipt {
 }
 
 fn path(project: &Project, task: &Task) -> PathBuf {
-    project.state.join("tasks").join(&task.id).join("approval.json")
+    project
+        .state
+        .join("tasks")
+        .join(&task.id)
+        .join("approval.json")
 }
 
 pub fn record(project: &Project, task: &Task, reviewed_digest: String) -> Result<()> {
-    ensure!(task.route.mode == Mode::Deep, "task does not require risk approval");
-    ensure!(task.next_stage() == "human_review", "complete the specification and plan before approval");
-    ensure!(!task.scope.is_empty() && !task.scope.iter().any(|item| item == "."),
-        "high-risk task approval requires explicit path scope");
-    ensure!(task.digest()? == reviewed_digest, "approval does not match the current plan and scope");
-    let receipt = Receipt { task_digest: reviewed_digest };
+    ensure!(
+        task.route.mode == Mode::Deep,
+        "task does not require risk approval"
+    );
+    ensure!(
+        task.next_stage() == "human_review",
+        "complete the specification and plan before approval"
+    );
+    ensure!(
+        !task.scope.is_empty() && !task.scope.iter().any(|item| item == "."),
+        "high-risk task approval requires explicit path scope"
+    );
+    ensure!(
+        task.digest()? == reviewed_digest,
+        "approval does not match the current plan and scope"
+    );
+    let receipt = Receipt {
+        task_digest: reviewed_digest,
+    };
     atomic_write(&path(project, task), &serde_json::to_vec_pretty(&receipt)?)
 }
 

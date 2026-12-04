@@ -1,7 +1,13 @@
-use crate::{policy::{self, Kind, Mode, Route}, project::{atomic_write, digest, ensure_real_path, Project}};
+use crate::{
+    policy::{self, Kind, Mode, Route},
+    project::{atomic_write, digest, ensure_real_path, Project},
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs::{self, File, OpenOptions}};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Task {
@@ -21,18 +27,39 @@ pub struct Task {
 
 impl Task {
     pub fn create(
-        project: &Project, kind: Kind, summary: String, scope: Vec<String>,
-        criteria: Vec<String>, plan: Option<String>, mode: Option<Mode>,
+        project: &Project,
+        kind: Kind,
+        summary: String,
+        scope: Vec<String>,
+        criteria: Vec<String>,
+        plan: Option<String>,
+        mode: Option<Mode>,
     ) -> Result<Self> {
         ensure!(!summary.trim().is_empty(), "task summary is empty");
         let directory = project.state.join("tasks");
         ensure_real_path(&directory)?;
         fs::create_dir_all(&directory)?;
-        let temporary = tempfile::Builder::new().prefix("task-").tempdir_in(&directory)?;
-        let id = temporary.path().file_name().context("missing task id")?.to_string_lossy().into_owned();
+        let temporary = tempfile::Builder::new()
+            .prefix("task-")
+            .tempdir_in(&directory)?;
+        let id = temporary
+            .path()
+            .file_name()
+            .context("missing task id")?
+            .to_string_lossy()
+            .into_owned();
         let task = Self {
-            version: 1, id, kind, route: policy::route(kind, &summary, &scope, mode), summary,
-            base_revision: project.head()?, scope, criteria, plan, root_cause: None, criterion_checks: BTreeMap::new(),
+            version: 1,
+            id,
+            kind,
+            route: policy::route(kind, &summary, &scope, mode),
+            summary,
+            base_revision: project.head()?,
+            scope,
+            criteria,
+            plan,
+            root_cause: None,
+            criterion_checks: BTreeMap::new(),
         };
         task.save(project)?;
         temporary.keep();
@@ -40,8 +67,14 @@ impl Task {
     }
 
     fn validate_id(id: &str) -> Result<()> {
-        ensure!(id.starts_with("task-") && id.len() > 5 &&
-            id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'), "invalid task ID");
+        ensure!(
+            id.starts_with("task-")
+                && id.len() > 5
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
+            "invalid task ID"
+        );
         Ok(())
     }
 
@@ -49,8 +82,13 @@ impl Task {
         Self::validate_id(id)?;
         let path = project.state.join("tasks").join(id).join("task.lock");
         ensure_real_path(&path)?;
-        let lock = OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-        lock.try_lock().map_err(|error| anyhow::anyhow!("could not lock task {id}: {error}"))?;
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&path)?;
+        lock.try_lock()
+            .map_err(|error| anyhow::anyhow!("could not lock task {id}: {error}"))?;
         Ok(lock)
     }
 
@@ -58,13 +96,20 @@ impl Task {
         Self::validate_id(id)?;
         let path = project.state.join("tasks").join(id).join("task.json");
         ensure_real_path(&path)?;
-        let task: Self = serde_json::from_slice(&fs::read(&path).with_context(|| format!("read task {id}"))?)?;
-        ensure!(task.version == 1 && task.id == id, "task does not match current schema or ID");
+        let task: Self =
+            serde_json::from_slice(&fs::read(&path).with_context(|| format!("read task {id}"))?)?;
+        ensure!(
+            task.version == 1 && task.id == id,
+            "task does not match current schema or ID"
+        );
         Ok(task)
     }
 
     pub fn save(&self, project: &Project) -> Result<()> {
-        atomic_write(&project.state.join("tasks").join(&self.id).join("task.json"), &serde_json::to_vec_pretty(self)?)
+        atomic_write(
+            &project.state.join("tasks").join(&self.id).join("task.json"),
+            &serde_json::to_vec_pretty(self)?,
+        )
     }
 
     pub fn next_stage(&self) -> &'static str {
@@ -74,7 +119,9 @@ impl Task {
     pub fn stage_with_approval(&self, approved: bool) -> &'static str {
         if self.criteria.is_empty() {
             "specify"
-        } else if self.route.mode != Mode::Fast && self.plan.as_deref().unwrap_or("").trim().is_empty() {
+        } else if self.route.mode != Mode::Fast
+            && self.plan.as_deref().unwrap_or("").trim().is_empty()
+        {
             "plan"
         } else if self.kind == Kind::Bug && self.root_cause.is_none() {
             "debug"

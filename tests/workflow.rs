@@ -7,7 +7,10 @@ use std::fs;
 fn bug_workflow_records_current_evidence_and_detects_changed_inputs() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'syntax'\nargv = ['git', 'diff', '--check']\n");
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'syntax'\nargv = ['git', 'diff', '--check']\n",
+    );
 
     let task = repo.ok(&["fix", "Correct documentation", "--path", "README.md"]);
     assert_eq!(task["stage"], "specify");
@@ -50,7 +53,10 @@ fn installation_preserves_a_custom_skill() {
     repo.write(path, "User-owned skill");
     let result = repo.run(&["install", "both"]);
     assert!(!result.status.success());
-    assert_eq!(fs::read_to_string(repo.path().join(path)).unwrap(), "User-owned skill");
+    assert_eq!(
+        fs::read_to_string(repo.path().join(path)).unwrap(),
+        "User-owned skill"
+    );
     assert!(!repo.path().join(".agents/skills/axiom/SKILL.md").exists());
 }
 
@@ -70,11 +76,22 @@ fn context_skips_sensitive_and_ignored_paths() {
 fn deep_approval_is_bound_to_the_reviewed_plan() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    let task = repo.ok(&["build", "Add a migration", "--path", "migrations",
-        "--criterion", "Migration can be rolled back", "--plan", "Test on temporary data"]);
+    let task = repo.ok(&[
+        "build",
+        "Add a migration",
+        "--path",
+        "migrations",
+        "--criterion",
+        "Migration can be rolled back",
+        "--plan",
+        "Test on temporary data",
+    ]);
     assert_eq!(task["stage"], "human_review");
     let id = task["task"]["id"].as_str().unwrap();
-    assert!(!repo.run(&["approve-risk", id, "invalid-digest"]).status.success());
+    assert!(!repo
+        .run(&["approve-risk", id, "invalid-digest"])
+        .status
+        .success());
     let digest = task["task_digest"].as_str().unwrap();
     let approved = repo.ok(&["approve-risk", id, digest]);
     assert_eq!(approved["stage"], "implement");
@@ -87,13 +104,29 @@ fn deep_approval_is_bound_to_the_reviewed_plan() {
 fn required_migration_checks_cannot_be_replaced_by_general_checks() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'general'\nargv = ['git', 'diff', '--check']\n");
-    let task = repo.ok(&["build", "Migration of settings", "--path", "migrations", "--criterion",
-        "Settings can be restored", "--plan", "Run migration and rollback"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'general'\nargv = ['git', 'diff', '--check']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Migration of settings",
+        "--path",
+        "migrations",
+        "--criterion",
+        "Settings can be restored",
+        "--plan",
+        "Run migration and rollback",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     repo.ok(&["approve-risk", id, task["task_digest"].as_str().unwrap()]);
     let pending = parse(&repo.run(&["verify", id]));
-    let result = repo.run(&["verify", id, "--approve-config", pending["config_digest"].as_str().unwrap()]);
+    let result = repo.run(&[
+        "verify",
+        id,
+        "--approve-config",
+        pending["config_digest"].as_str().unwrap(),
+    ]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("Migration gate"));
 }
@@ -102,9 +135,18 @@ fn required_migration_checks_cannot_be_replaced_by_general_checks() {
 fn passing_commands_need_explicit_acceptance_mappings() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
-    let task = repo.ok(&["build", "Check formatting", "--criterion", "No new whitespace errors",
-        "--plan", "Run the targeted check"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Check formatting",
+        "--criterion",
+        "No new whitespace errors",
+        "--plan",
+        "Run the targeted check",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
@@ -125,7 +167,10 @@ fn passing_commands_need_explicit_acceptance_mappings() {
 #[test]
 fn rust_definitions_and_calls_are_found_by_symbol_name() {
     let repo = Repo::new();
-    repo.write("service.rs", "struct Record;\nfn save() {\n}\nfn run() {\n    save();\n}\n");
+    repo.write(
+        "service.rs",
+        "struct Record;\nfn save() {\n}\nfn run() {\n    save();\n}\n",
+    );
     let result = repo.ok(&["symbol", "save"]);
     assert_eq!(result["definitions"][0]["path"], "service.rs");
     assert_eq!(result["definitions"][0]["first_line"], 2);
@@ -136,7 +181,10 @@ fn rust_definitions_and_calls_are_found_by_symbol_name() {
 #[test]
 fn tsx_definitions_and_calls_are_found_by_symbol_name() {
     let repo = Repo::new();
-    repo.write("Widget.tsx", "function Widget() {\n    return <div />;\n}\nexport const view = Widget();\n");
+    repo.write(
+        "Widget.tsx",
+        "function Widget() {\n    return <div />;\n}\nexport const view = Widget();\n",
+    );
     let result = repo.ok(&["symbol", "Widget"]);
     assert_eq!(result["definitions"][0]["path"], "Widget.tsx");
     assert_eq!(result["definitions"][0]["first_line"], 1);
@@ -154,14 +202,26 @@ fn index_refresh_updates_renamed_content_and_removes_deleted_symbols() {
     let refreshed = repo.ok(&["index"]);
     assert_eq!(refreshed["refresh"]["removed"], 1);
     assert_eq!(refreshed["refresh"]["indexed"], 1);
-    assert_eq!(repo.ok(&["symbol", "before"])["definitions"].as_array().unwrap().len(), 0);
-    assert_eq!(repo.ok(&["symbol", "after"])["definitions"][0]["path"], "next.ts");
+    assert_eq!(
+        repo.ok(&["symbol", "before"])["definitions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+    assert_eq!(
+        repo.ok(&["symbol", "after"])["definitions"][0]["path"],
+        "next.ts"
+    );
 }
 
 #[test]
 fn full_text_search_finds_a_literal_phrase_in_a_non_ast_language() {
     let repo = Repo::new();
-    repo.write("search.py", "def greeting():\n    return \"a distinct axiom example\"\n");
+    repo.write(
+        "search.py",
+        "def greeting():\n    return \"a distinct axiom example\"\n",
+    );
     let result = repo.ok(&["index", "--search", "distinct axiom"]);
     assert_eq!(result["matches"][0], "search.py");
 }
@@ -169,20 +229,35 @@ fn full_text_search_finds_a_literal_phrase_in_a_non_ast_language() {
 #[test]
 fn project_notes_reference_a_revision_and_flag_changed_source() {
     let repo = Repo::new();
-    let saved = repo.ok(&["remember", "convention", "Fixture has a README", "README.md"]);
+    let saved = repo.ok(&[
+        "remember",
+        "convention",
+        "Fixture has a README",
+        "README.md",
+    ]);
     assert_eq!(saved["note"]["source"], "README.md");
     assert_eq!(saved["note"]["revision"].as_str().unwrap().len(), 40);
     assert_eq!(repo.ok(&["memory", "fixture"])["notes"][0]["stale"], false);
     repo.write("README.md", "a new convention\n");
     assert_eq!(repo.ok(&["memory", "fixture"])["notes"][0]["stale"], true);
-    assert!(!repo.run(&["remember", "convention", "Uncommitted entry", "README.md"]).status.success());
+    assert!(!repo
+        .run(&["remember", "convention", "Uncommitted entry", "README.md"])
+        .status
+        .success());
 }
 
 #[test]
 fn a_checkpoint_preserves_the_previous_plan_without_restoring_it() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    let task = repo.ok(&["plan", "Design a new command", "--criterion", "Document input", "--plan", "Original plan"]);
+    let task = repo.ok(&[
+        "plan",
+        "Design a new command",
+        "--criterion",
+        "Document input",
+        "--plan",
+        "Original plan",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     repo.ok(&["checkpoint", id, "before-review"]);
     repo.ok(&["specify", id, "--plan", "Revised plan"]);
@@ -208,7 +283,10 @@ fn text_context_deduplicates_content_and_stays_within_its_payload_budget() {
 #[test]
 fn symbol_context_includes_its_definition_and_omits_unrelated_symbols() {
     let repo = Repo::new();
-    repo.write("code.ts", "function choose() { return 1; }\nfunction unrelated() { return 2; }\n");
+    repo.write(
+        "code.ts",
+        "function choose() { return 1; }\nfunction unrelated() { return 2; }\n",
+    );
     let result = repo.ok(&["symbol", "choose"]);
     let excerpt = result["definitions"][0]["excerpt"].as_str().unwrap();
     assert!(excerpt.contains("return 1"));
@@ -225,10 +303,24 @@ fn stats_keep_context_estimates_separate_from_reported_provider_usage() {
     assert_eq!(context["budget_bytes"], 2500);
     let stats = repo.ok(&["stats", id]);
     assert_eq!(stats["usage"]["context_requests"], 1);
-    assert_eq!(stats["usage"]["estimated_context_tokens"], context["estimated_context_tokens"]);
+    assert_eq!(
+        stats["usage"]["estimated_context_tokens"],
+        context["estimated_context_tokens"]
+    );
     assert!(stats["usage"]["provider_totals"].is_null());
 
-    repo.ok(&["record-usage", id, "--provider", "claude-code", "--input", "100", "--output", "20", "--cached-input", "60"]);
+    repo.ok(&[
+        "record-usage",
+        id,
+        "--provider",
+        "claude-code",
+        "--input",
+        "100",
+        "--output",
+        "20",
+        "--cached-input",
+        "60",
+    ]);
     let stats = repo.ok(&["stats", id]);
     assert_eq!(stats["usage"]["provider_totals"]["input"], 100);
     assert_eq!(stats["usage"]["provider_totals"]["cached_input"], 60);
@@ -249,14 +341,27 @@ fn a_guide_returns_one_stage_without_picking_up_other_workflows() {
 fn a_missing_check_is_observed_as_unavailable_and_cannot_complete_the_task() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'missing'\nargv = ['no-such-axiom-test-executable']\n");
-    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'missing'\nargv = ['no-such-axiom-test-executable']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Check fixtures",
+        "--criterion",
+        "Check succeeds",
+        "--plan",
+        "Run it",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
     let result = repo.run(&["verify", id, "--approve-config", digest]);
     assert!(!result.status.success());
-    assert_eq!(parse(&result)["evidence"]["checks"][0]["status"], "unavailable");
+    assert_eq!(
+        parse(&result)["evidence"]["checks"][0]["status"],
+        "unavailable"
+    );
     assert!(!repo.run(&["complete", id]).status.success());
 }
 
@@ -264,8 +369,18 @@ fn a_missing_check_is_observed_as_unavailable_and_cannot_complete_the_task() {
 fn a_failed_check_keeps_its_observed_exit_status() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'fails'\nargv = ['git', 'help', 'axiom-command-does-not-exist']\n");
-    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'fails'\nargv = ['git', 'help', 'axiom-command-does-not-exist']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Check fixtures",
+        "--criterion",
+        "Check succeeds",
+        "--plan",
+        "Run it",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
@@ -281,23 +396,46 @@ fn a_failed_check_keeps_its_observed_exit_status() {
 fn changed_configuration_requires_a_new_approval_digest() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    let task = repo.ok(&[
+        "build",
+        "Check fixtures",
+        "--criterion",
+        "Check succeeds",
+        "--plan",
+        "Run it",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n",
+    );
     let result = repo.run(&["verify", id, "--approve-config", digest]);
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("does not match current configuration"));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("does not match current configuration")
+    );
 }
 
 #[test]
 fn verification_detects_an_unexpected_change_outside_task_scope() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
-    let task = repo.ok(&["build", "Update fixture", "--path", "./README.md", "--criterion",
-        "Readme contains the text", "--plan", "Edit the readme"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Update fixture",
+        "--path",
+        "./README.md",
+        "--criterion",
+        "Readme contains the text",
+        "--plan",
+        "Edit the readme",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     repo.write("README.md", "update\n");
     repo.write("unrelated.txt", "outside the recorded scope\n");
@@ -306,16 +444,33 @@ fn verification_detects_an_unexpected_change_outside_task_scope() {
     let result = repo.run(&["verify", id, "--approve-config", digest]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("unrelated.txt"));
-    assert_eq!(repo.ok(&["review", id])["changed_paths"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        repo.ok(&["review", id])["changed_paths"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]
 fn an_openapi_change_requires_an_api_compatibility_check() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
-    let task = repo.ok(&["build", "Add an optional field", "--path", "api/openapi.yaml", "--criterion",
-        "Contract remains compatible", "--plan", "Run a comparison"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Add an optional field",
+        "--path",
+        "api/openapi.yaml",
+        "--criterion",
+        "Contract remains compatible",
+        "--plan",
+        "Run a comparison",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
@@ -331,8 +486,11 @@ fn gitignored_private_state_is_not_an_unexpected_source_change() {
     let task = repo.ok(&["plan", "Review fixture"]);
     let id = task["task"]["id"].as_str().unwrap();
     repo.ok(&["checkpoint", id, "draft"]);
-    let output = std::process::Command::new("git").current_dir(repo.path())
-        .args(["ls-files", "--others", "--exclude-standard"]).output().unwrap();
+    let output = std::process::Command::new("git")
+        .current_dir(repo.path())
+        .args(["ls-files", "--others", "--exclude-standard"])
+        .output()
+        .unwrap();
     assert!(output.status.success());
     let untracked = String::from_utf8(output.stdout).unwrap();
     assert!(untracked.contains(".devflow/config.toml"));

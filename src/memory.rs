@@ -1,8 +1,14 @@
-use crate::{context, project::{digest, ensure_real_path, write_new, Project}};
+use crate::{
+    context,
+    project::{digest, ensure_real_path, write_new, Project},
+};
 use anyhow::{ensure, Result};
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ValueEnum)]
 #[serde(rename_all = "snake_case")]
@@ -27,15 +33,31 @@ pub struct Note {
 }
 
 pub fn remember(project: &Project, topic: Topic, body: String, source: PathBuf) -> Result<Note> {
-    ensure!(!body.trim().is_empty() && body.len() <= 4096, "note must contain 1 to 4096 bytes");
-    ensure!(context::files(project)?.contains(&source), "source is excluded or outside the repository");
+    ensure!(
+        !body.trim().is_empty() && body.len() <= 4096,
+        "note must contain 1 to 4096 bytes"
+    );
+    ensure!(
+        context::files(project)?.contains(&source),
+        "source is excluded or outside the repository"
+    );
     let content = context::source(project, &source)?
         .ok_or_else(|| anyhow::anyhow!("source is unavailable or unreadable"))?;
     let revision = project.head()?;
     let object = format!("{revision}:{}", source.display());
     let original = project.git(&["cat-file", "blob", &object])?;
-    ensure!(original.stdout == content.as_bytes(), "source differs from the committed revision");
-    let note = Note { schema_version: 1, topic, body, source, revision, source_digest: digest(content.as_bytes()) };
+    ensure!(
+        original.stdout == content.as_bytes(),
+        "source differs from the committed revision"
+    );
+    let note = Note {
+        schema_version: 1,
+        topic,
+        body,
+        source,
+        revision,
+        source_digest: digest(content.as_bytes()),
+    };
     let record = serde_json::to_vec_pretty(&note)?;
     let path = note_dir(project).join(format!("{}.json", digest(&record)));
     write_new(&path, &record)?;
@@ -54,7 +76,10 @@ pub struct FoundNote {
 
 pub fn find(project: &Project, query: &str, limit: usize) -> Result<Vec<FoundNote>> {
     ensure!(!query.trim().is_empty(), "memory query is empty");
-    ensure!((1..=30).contains(&limit), "memory limit must be between 1 and 30");
+    ensure!(
+        (1..=30).contains(&limit),
+        "memory limit must be between 1 and 30"
+    );
     let directory = note_dir(project);
     ensure_real_path(&directory)?;
     if !directory.is_dir() {
@@ -63,12 +88,15 @@ pub fn find(project: &Project, query: &str, limit: usize) -> Result<Vec<FoundNot
 
     let query = query.to_lowercase();
     let paths = context::files(project)?;
-    let mut records = fs::read_dir(directory)?.map(|item| item.map(|item| item.path()))
+    let mut records = fs::read_dir(directory)?
+        .map(|item| item.map(|item| item.path()))
         .collect::<std::io::Result<Vec<_>>>()?;
     records.sort();
     let mut results = Vec::new();
     for path in records {
-        if path.extension() != Some(Path::new("json").as_os_str()) || ensure_real_path(&path).is_err() {
+        if path.extension() != Some(Path::new("json").as_os_str())
+            || ensure_real_path(&path).is_err()
+        {
             continue;
         }
         if path.metadata()?.len() > 64 * 1024 {

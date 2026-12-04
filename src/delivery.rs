@@ -1,4 +1,8 @@
-use crate::{project::{atomic_write, digest, ensure_real_path, Project}, task::Task, verify};
+use crate::{
+    project::{atomic_write, digest, ensure_real_path, Project},
+    task::Task,
+    verify,
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::ErrorKind, path::PathBuf};
@@ -11,12 +15,20 @@ pub struct Delivery {
 }
 
 fn path(project: &Project, task: &Task) -> PathBuf {
-    project.state.join("tasks").join(&task.id).join("delivery.json")
+    project
+        .state
+        .join("tasks")
+        .join(&task.id)
+        .join("delivery.json")
 }
 
 pub fn record(project: &Project, task: &Task) -> Result<Delivery> {
-    let evidence = verify::inspect(project, task)?.context("run verification before completing the task")?;
-    ensure!(evidence.acceptance_verified(task), "each criterion needs a current passing check");
+    let evidence =
+        verify::inspect(project, task)?.context("run verification before completing the task")?;
+    ensure!(
+        evidence.acceptance_verified(task),
+        "each criterion needs a current passing check"
+    );
     let delivery = Delivery {
         task_id: task.id.clone(),
         task_digest: task.digest()?,
@@ -43,6 +55,8 @@ pub fn current(project: &Project, task: &Task) -> Result<bool> {
         Err(error) if error.is::<verify::StaleEvidence>() => return Ok(false),
         Err(error) => return Err(error),
     };
-    Ok(delivery.verification_digest == digest(&serde_json::to_vec(&evidence)?)
-        && evidence.acceptance_verified(task))
+    Ok(
+        delivery.verification_digest == digest(&serde_json::to_vec(&evidence)?)
+            && evidence.acceptance_verified(task),
+    )
 }

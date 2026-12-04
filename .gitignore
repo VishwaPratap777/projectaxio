@@ -1,0 +1,5 @@
+/target/
+/.devflow/tasks/
+/.devflow/evidence/
+/.devflow/checkpoints/
+/.devflow/index/

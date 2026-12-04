@@ -48,7 +48,7 @@ impl Evidence {
     }
 }
 
-fn changed_files(project: &Project, base: &str) -> Result<Vec<PathBuf>> {
+pub fn changed_files(project: &Project, base: &str) -> Result<Vec<PathBuf>> {
     ensure!(matches!(base.len(), 40 | 64) && base.bytes().all(|byte| byte.is_ascii_hexdigit()), "invalid base revision");
     let tracked = project.git(&["diff", "--name-only", "-z", "--no-renames", base, "--"])?;
     let untracked = project.git(&["ls-files", "-z", "--others", "--exclude-standard"])?;
@@ -145,6 +145,21 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
         "verification evidence is stale"
     );
     Ok(Some(evidence))
+}
+
+#[derive(Serialize)]
+pub struct Stats {
+    checks: usize,
+    passed: usize,
+    total_duration_ms: u64,
+}
+
+pub fn stats(project: &Project, task: &Task) -> Result<Option<Stats>> {
+    Ok(inspect(project, task)?.map(|evidence| Stats {
+        checks: evidence.checks.len(),
+        passed: evidence.checks.iter().filter(|check| matches!(check.status, Status::Passed)).count(),
+        total_duration_ms: evidence.checks.iter().fold(0_u64, |total, check| total.saturating_add(check.duration_ms)),
+    }))
 }
 
 pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {

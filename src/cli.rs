@@ -59,6 +59,10 @@ enum Action {
         #[arg(long)]
         approve_config: Option<String>,
     },
+    /// Review the current diff scope and classify affected paths.
+    Review { id: String },
+    /// Summarize observed verification time for a task.
+    Stats { id: String },
     /// Inspect the repository and its Axiom configuration.
     Doctor,
 }
@@ -156,6 +160,18 @@ pub fn run() -> Result<ExitCode> {
                 json!({ "status": "pending", "config_digest": config_digest,
                     "configuration": project.state.join("config.toml") })
             }
+        }
+        Action::Review { id } => {
+            let task = Task::load(&project, &id)?;
+            let changed = verify::changed_files(&project, &task.base_revision)?;
+            let paths = changed.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            let route = policy::route(task.kind, &task.summary, &paths, Some(task.route.mode));
+            json!({ "task_id": id, "changed_paths": changed, "route": route })
+        }
+        Action::Stats { id } => {
+            let task = Task::load(&project, &id)?;
+            json!({ "task_id": id, "verification": verify::stats(&project, &task)?,
+                "provider_usage": null })
         }
         Action::Doctor => {
             let config = project.config();

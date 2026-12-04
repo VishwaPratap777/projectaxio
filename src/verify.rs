@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -96,7 +97,15 @@ fn fingerprint(project: &Project) -> Result<String> {
             Ok(metadata) if metadata.is_file() => {
                 kind = b'F';
                 ensure_real_path(&absolute)?;
-                std::io::copy(&mut File::open(&absolute)?, &mut file_hash)?;
+                let mut file = File::open(&absolute)?;
+                let mut buffer = [0; 16 * 1024];
+                loop {
+                    let read = file.read(&mut buffer)?;
+                    if read == 0 {
+                        break;
+                    }
+                    file_hash.update(&buffer[..read]);
+                }
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;

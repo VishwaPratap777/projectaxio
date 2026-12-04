@@ -7,8 +7,10 @@ import json
 import os
 from pathlib import Path
 import re
+from statistics import median
 import subprocess
 import tempfile
+from time import perf_counter_ns
 
 import tiktoken
 
@@ -17,6 +19,7 @@ REQUEST = "Accept a reservation for exactly the number of seats remaining."
 CRITERION = "An exact-capacity request succeeds, while zero and over-capacity requests still fail."
 CHANGE = "accept-exact-capacity"
 REGRESSION = "capacity regression"
+ROUNDS = 10
 SOURCE = "def can_reserve(requested, remaining):\n    return 0 < requested < remaining\n"
 FIXED = SOURCE.replace("requested < remaining", "requested <= remaining")
 TEST = """from seats import can_reserve
@@ -130,7 +133,7 @@ class Replay:
             raise RuntimeError(f"Expected one installed {name} skill, found {candidates}")
         self.instructions.append(candidates[0].read_text(encoding="utf-8"))
 
-    def result(self, base):
+    def result(self, base, elapsed_ns):
         assert self.run("git", "rev-parse", "HEAD").stdout.strip() == base
         patch = self.run("git", "diff", "--numstat", "HEAD", "--", "seats.py").stdout.strip()
         assert patch == "1\t1\tseats.py", patch
@@ -143,6 +146,7 @@ class Replay:
             "scored_context": tokens(self.instructions + self.output + self.documents),
             "regression": "failed before, passed after",
             "code_diff": "+1/-1",
+            "elapsed_ns": elapsed_ns,
         }
 
     def check_regression(self, expected):
@@ -157,15 +161,16 @@ def axiom_replay(replay, executable, base):
 
     replay.run(executable, "init")
     replay.run(executable, "install", "codex")
-    replay.skill("axiom")
-    for stage in ("debug", "implement", "review", "verify"):
-        replay.instructions.append(replay.run(executable, "guide", stage).stdout)
     write(replay.root / ".git/info/exclude", "/.agents/\n")
     write(replay.root / ".devflow/config.toml", f"""[[checks]]
 name = "{REGRESSION}"
 category = "functionality"
 argv = ["python3", "-B", "regression.py"]
 """)
+    started = perf_counter_ns()
+    replay.skill("axiom")
+    for stage in ("debug", "implement", "review", "verify"):
+        replay.instructions.append(replay.run(executable, "guide", stage).stdout)
     replay.check_regression(expected=1)
     task = json.loads(run("fix", REQUEST, "--path", "seats.py"))["result"]["task"]
     assert task["route"]["mode"] == "fast"
@@ -203,7 +208,7 @@ argv = ["python3", "-B", "regression.py"]
     assert verified["result"]["delivery_ready"] is True
     assert json.loads(run("complete", task_id))["result"]["stage"] == "complete"
     replay.check_regression(expected=0)
-    return replay.result(base)
+    return replay.result(base, perf_counter_ns() - started)
 
 
 def openspec_replay(replay, executable, base):
@@ -211,6 +216,7 @@ def openspec_replay(replay, executable, base):
         return replay.run(executable, *args, record=True).stdout
 
     setup = replay.run(executable, "init", "--scope", "project", "--profile", "core", "--tools", "codex")
+    started = perf_counter_ns()
     try:
         for name in ("openspec-propose", "openspec-apply-change", "openspec-archive-change"):
             replay.skill(name)
@@ -234,7 +240,7 @@ def openspec_replay(replay, executable, base):
     run("instructions", "archive", "--change", CHANGE, "--json")
     run("archive", CHANGE, "--yes")
     assert list((replay.root / "openspec/changes/archive").glob(f"*-{CHANGE}"))
-    return replay.result(base)
+    return replay.result(base, perf_counter_ns() - started)
 
 
 def main():
@@ -260,19 +266,41 @@ def main():
         common.run("git", "-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
                    "commit", "-m", "Seed the exact-capacity fixture")
         base = common.run("git", "rev-parse", "HEAD").stdout.strip()
-        axiom = Replay(workspace / "axiom", workspace, env)
-        openspec = Replay(workspace / "openspec", workspace, env)
-        for replay in (axiom, openspec):
-            common.run("git", "clone", "--quiet", str(fixture), str(replay.root))
-        version = openspec.run(str(args.openspec.resolve()), "--version").stdout.strip()
+        tools = {
+            "axiom": (axiom_replay, str(args.axiom.resolve())),
+            "openspec": (openspec_replay, str(args.openspec.resolve())),
+        }
+        version = common.run(tools["openspec"][1], "--version").stdout.strip()
         assert version == "2.3.0", version
-        print(json.dumps({
+        results = {name: [] for name in tools}
+        for round_number in range(ROUNDS):
+            names = list(tools)
+            if round_number % 2:
+                names.reverse()
+            for name in names:
+                replay = Replay(workspace / f"{name}-{round_number + 1}", workspace, env)
+                common.run("git", "clone", "--quiet", str(fixture), str(replay.root))
+                workflow, executable = tools[name]
+                results[name].append(workflow(replay, executable, base))
+
+        summary = {
             "tokenizer": "o200k_base",
             "openspec_version": version,
             "fixture_revision": base,
-            "axiom": axiom_replay(axiom, str(args.axiom.resolve()), base),
-            "openspec": openspec_replay(openspec, str(args.openspec.resolve()), base),
-        }, sort_keys=True))
+            "rounds": ROUNDS,
+        }
+        for name, runs in results.items():
+            elapsed = [run.pop("elapsed_ns") / 1_000_000 for run in runs]
+            assert all(run == runs[0] for run in runs), f"{name} context metrics differed across replays"
+            summary[name] = {
+                **runs[0],
+                "median_ms": round(median(elapsed), 1),
+                "min_ms": round(min(elapsed), 1),
+                "max_ms": round(max(elapsed), 1),
+                "sample_ms": [round(sample, 1) for sample in elapsed],
+            }
+        print(json.dumps(summary, sort_keys=True))
+
 
 
 if __name__ == "__main__":

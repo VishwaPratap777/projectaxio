@@ -29,8 +29,8 @@ impl Index {
         let directory = project.state.join("index");
         ensure_real_path(&directory)?;
         fs::create_dir_all(&directory)?;
-        let path = directory.join("context-v1.sqlite");
-        for entry in [&path, &directory.join("context-v1.sqlite-journal")] {
+        let path = directory.join("context-v2.sqlite");
+        for entry in [&path, &directory.join("context-v2.sqlite-journal")] {
             ensure_real_path(entry)?;
         }
         let connection = Connection::open(path)?;
@@ -66,8 +66,15 @@ impl Index {
                 let mut statement = transaction.prepare(
                     "INSERT INTO symbol (path, name, kind, first_line, last_line) VALUES (?1, ?2, ?3, ?4, ?5)",
                 )?;
-                for definition in syntax::definitions(language, &source)? {
+                let syntax = syntax::parse(language, &source)?;
+                for definition in syntax.definitions {
                     statement.execute(params![key, definition.name, definition.kind, definition.first_line, definition.last_line])?;
+                }
+                let mut insert_call = transaction.prepare(
+                    "INSERT INTO call_site (path, name, source_line) VALUES (?1, ?2, ?3)",
+                )?;
+                for call in syntax.calls {
+                    insert_call.execute(params![key, call.name, call.line])?;
                 }
             }
             stats.indexed += 1;

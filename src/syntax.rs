@@ -18,12 +18,23 @@ pub fn language(path: &Path) -> Option<Language> {
     })
 }
 
-pub fn definitions(language: Language, text: &str) -> Result<Vec<Definition>> {
+pub struct CallSite {
+    pub name: String,
+    pub line: usize,
+}
+
+#[derive(Default)]
+pub struct Syntax {
+    pub definitions: Vec<Definition>,
+    pub calls: Vec<CallSite>,
+}
+
+pub fn parse(language: Language, text: &str) -> Result<Syntax> {
     let mut parser = Parser::new();
     parser.set_language(&language)?;
     let tree = parser.parse(text, None).context("the syntax parser did not produce a tree")?;
     let mut pending = vec![tree.root_node()];
-    let mut definitions = Vec::new();
+    let mut syntax = Syntax::default();
     while let Some(node) = pending.pop() {
         if matches!(node.kind(),
             "function_item" | "struct_item" | "enum_item" | "union_item" | "trait_item" |
@@ -34,7 +45,7 @@ pub fn definitions(language: Language, text: &str) -> Result<Vec<Definition>> {
         {
             if let Some(name) = node.child_by_field_name("name") {
                 if matches!(name.kind(), "identifier" | "type_identifier" | "property_identifier" | "private_property_identifier") {
-                    definitions.push(Definition {
+                    syntax.definitions.push(Definition {
                         name: name.utf8_text(text.as_bytes())?.into(),
                         kind: node.kind().into(),
                         first_line: node.start_position().row + 1,
@@ -43,9 +54,27 @@ pub fn definitions(language: Language, text: &str) -> Result<Vec<Definition>> {
                 }
             }
         }
+        if node.kind() == "call_expression" {
+            if let Some(function) = node.child_by_field_name("function") {
+                let name = match function.kind() {
+                    "identifier" => Some(function),
+                    "scoped_identifier" => function.child_by_field_name("name"),
+                    "member_expression" => function.child_by_field_name("property"),
+                    "field_expression" => function.child_by_field_name("field"),
+                    _ => None,
+                };
+                if let Some(name) = name {
+                    syntax.calls.push(CallSite {
+                        name: name.utf8_text(text.as_bytes())?.into(),
+                        line: node.start_position().row + 1,
+                    });
+                }
+            }
+        }
         let mut cursor = node.walk();
         pending.extend(node.named_children(&mut cursor));
     }
-    definitions.sort_by_key(|definition| definition.first_line);
-    Ok(definitions)
+    syntax.definitions.sort_by_key(|definition| definition.first_line);
+    syntax.calls.sort_by_key(|call| call.line);
+    Ok(syntax)
 }

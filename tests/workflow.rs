@@ -209,3 +209,22 @@ fn symbol_context_includes_its_definition_and_omits_unrelated_symbols() {
     assert!(excerpt.contains("return 1"));
     assert!(!excerpt.contains("unrelated"));
 }
+
+#[test]
+fn stats_keep_context_estimates_separate_from_reported_provider_usage() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    let task = repo.ok(&["fix", "Update fixture"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let context = repo.ok(&["context", "fixture", "--task", id]);
+    assert_eq!(context["budget_bytes"], 2500);
+    let stats = repo.ok(&["stats", id]);
+    assert_eq!(stats["usage"]["context_requests"], 1);
+    assert_eq!(stats["usage"]["estimated_context_tokens"], context["estimated_context_tokens"]);
+    assert!(stats["usage"]["provider_totals"].is_null());
+
+    repo.ok(&["record-usage", id, "--provider", "claude-code", "--input", "100", "--output", "20", "--cached-input", "60"]);
+    let stats = repo.ok(&["stats", id]);
+    assert_eq!(stats["usage"]["provider_totals"]["input"], 100);
+    assert_eq!(stats["usage"]["provider_totals"]["cached_input"], 60);
+}

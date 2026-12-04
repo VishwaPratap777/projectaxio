@@ -135,6 +135,7 @@ class Replay:
         patch = self.run("git", "diff", "--numstat", "HEAD", "--", "seats.py").stdout.strip()
         assert patch == "1\t1\tseats.py", patch
         assert (self.root / "seats.py").read_text(encoding="utf-8") == FIXED
+        self.run("git", "diff", "--exit-code", "HEAD", "--", "regression.py")
         return {
             "instructions": tokens(self.instructions),
             "cli_stdout": tokens(self.output),
@@ -209,9 +210,13 @@ def openspec_replay(replay, executable, base):
     def run(*args):
         return replay.run(executable, *args, record=True).stdout
 
-    replay.run(executable, "init", "--tools", "codex")
-    for name in ("openspec-propose", "openspec-apply-change", "openspec-archive-change"):
-        replay.skill(name)
+    setup = replay.run(executable, "init", "--tools", "codex")
+    try:
+        for name in ("openspec-propose", "openspec-apply-change", "openspec-archive-change"):
+            replay.skill(name)
+    except RuntimeError as error:
+        installed = [str(path.relative_to(replay.root)) for path in replay.root.rglob("SKILL.md")]
+        raise RuntimeError(f"{error}; installed: {installed}\n{setup.stdout}\n{setup.stderr}") from None
     replay.check_regression(expected=1)
     run("new", "change", CHANGE)
     run("status", "--change", CHANGE, "--json")

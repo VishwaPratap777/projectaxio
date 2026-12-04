@@ -14,11 +14,11 @@ pub struct Match {
 
 pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match>> {
     ensure!(!query.trim().is_empty(), "search query is empty");
-    ensure!((1..=20_000).contains(&budget), "byte budget must be between 1 and 20000");
+    ensure!((2..=20_000).contains(&budget), "byte budget must be between 2 and 20000");
     let query = query.to_lowercase();
     let mut matches = Vec::new();
     let mut seen = HashSet::new();
-    let mut remaining = budget;
+    let mut remaining = budget - 2;
     for path in files(project)? {
         let Some(content) = source(project, &path)? else {
             continue;
@@ -32,7 +32,7 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
                 continue;
             }
             let item = Match { path: path.clone(), line: index + 1, text: excerpt };
-            let size = serde_json::to_vec(&item)?.len() + 1;
+            let size = serde_json::to_vec(&item)?.len() + usize::from(!matches.is_empty());
             if size > remaining {
                 continue;
             }

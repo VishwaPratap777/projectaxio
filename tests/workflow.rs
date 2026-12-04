@@ -116,3 +116,14 @@ fn passing_commands_need_explicit_acceptance_mappings() {
     let mapped = repo.ok(&["verify", id, "--approve-config", digest]);
     assert_eq!(mapped["acceptance_verified"], true);
 }
+
+#[test]
+fn rust_definitions_and_calls_are_found_by_symbol_name() {
+    let repo = Repo::new();
+    repo.write("service.rs", "struct Record;\nfn save() {\n}\nfn run() {\n    save();\n}\n");
+    let result = repo.ok(&["symbol", "save"]);
+    assert_eq!(result["definitions"][0]["path"], "service.rs");
+    assert_eq!(result["definitions"][0]["first_line"], 2);
+    assert_eq!(result["definitions"][0]["last_line"], 3);
+    assert_eq!(result["syntactic_calls"][0]["line"], 5);
+}

@@ -16,9 +16,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: rustup update stable
-      - run: cargo test
-      - name: Record resolved dependencies
-        if: matrix.os == 'ubuntu-latest'
-        run: cat Cargo.lock
+      - run: cargo test --locked
       - run: git diff --check

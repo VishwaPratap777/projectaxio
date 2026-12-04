@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::ErrorKind,
+    io::{ErrorKind, Read},
     path::{Path, PathBuf},
 };
 
@@ -39,16 +39,16 @@ pub struct Anchor {
 
 impl Anchor {
     pub fn inspect(project: &Project, location: &str) -> Result<Self> {
+        Self::from_inventory(project, location, &context::files(project)?)
+    }
+
+    fn from_inventory(project: &Project, location: &str, inventory: &[PathBuf]) -> Result<Self> {
         let (path, line) = location
             .rsplit_once(':')
             .context("expected a repository path and line, such as src/lib.rs:12")?;
-        let line: usize = line
-            .parse()
-            .context("source line must be a positive integer")?;
+        let line: usize = line.parse().context("source line must be a positive integer")?;
         ensure!(
-            context::files(project)?
-                .iter()
-                .any(|file| file == Path::new(path)),
+            inventory.binary_search_by(|file| file.as_path().cmp(Path::new(path))).is_ok(),
             "evidence must reference an eligible repository file: {path}"
         );
         let source = context::source(project, Path::new(path))?
@@ -74,10 +74,10 @@ enum Reference {
 }
 
 impl Reference {
-    fn validate(&self, project: &Project, config: &Config) -> Result<()> {
+    fn validate(&self, project: &Project, config: &Config, inventory: &[PathBuf]) -> Result<()> {
         match self {
             Self::Source { location } | Self::Documentation { location } => {
-                Anchor::inspect(project, location)?;
+                Anchor::from_inventory(project, location, inventory)?;
             }
             Self::Check { name } => {
                 ensure!(
@@ -214,7 +214,16 @@ pub fn record(
         current == expected_snapshot,
         "review snapshot is stale; inspect the current changes before recording"
     );
-    let report: Report = toml::from_str(&fs::read_to_string(report_path)?)?;
+    const MAX_REPORT_BYTES: u64 = 256 * 1024;
+    ensure!(fs::metadata(report_path)?.is_file(), "review report must be a regular file");
+    let file = fs::File::open(report_path)?;
+    let mut report = String::new();
+    file.take(MAX_REPORT_BYTES + 1).read_to_string(&mut report)?;
+    ensure!(report.len() as u64 <= MAX_REPORT_BYTES, "review report exceeds 256 KiB");
+    let report: Report = toml::from_str(&report).map_err(|error: toml::de::Error| {
+        anyhow::anyhow!("invalid review report TOML at byte range {:?}", error.span())
+    })?;
+    let inventory = context::files(project)?;
     let previous = read(project, task)?;
     for (aspect, assessment) in &report.aspects {
         ensure!(
@@ -232,21 +241,18 @@ pub fn record(
             );
             if aspect == "functionality" {
                 ensure!(
-                    assessment
-                        .evidence
-                        .iter()
-                        .any(|reference| match reference {
-                            Reference::Check { name } => config.checks.iter().any(|check| {
-                                check.name == *name && check.category == CheckCategory::Functionality
-                            }),
-                            _ => false,
+                    assessment.evidence.iter().any(|reference| match reference {
+                        Reference::Check { name } => config.checks.iter().any(|check| {
+                            check.name == *name && check.category == CheckCategory::Functionality
                         }),
+                        _ => false,
+                    }),
                     "functionality must cite a configured functionality check"
                 );
             }
         }
         for reference in &assessment.evidence {
-            reference.validate(project, &config)?;
+            reference.validate(project, &config, &inventory)?;
         }
     }
     if let Some(previous) = &previous {
@@ -277,7 +283,7 @@ pub fn record(
             .is_none_or(|review| !review.report.findings.contains_key(id))
         {
             for reference in &finding.evidence {
-                reference.validate(project, &config)?;
+                reference.validate(project, &config, &inventory)?;
             }
         }
         if let Some(resolution) = &finding.resolution {
@@ -286,14 +292,14 @@ pub fn record(
                 "resolution for {id} needs a correction and evidence"
             );
             for reference in &resolution.evidence {
-                reference.validate(project, &config)?;
+                reference.validate(project, &config, &inventory)?;
             }
             match (
                 &resolution.regression_check,
                 &resolution.no_regression_test_reason,
             ) {
                 (Some(name), None) => {
-                    Reference::Check { name: name.clone() }.validate(project, &config)?
+                    Reference::Check { name: name.clone() }.validate(project, &config, &inventory)?
                 }
                 (None, Some(reason)) if !reason.trim().is_empty() => {}
                 _ => bail!(

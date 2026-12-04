@@ -661,13 +661,29 @@ fn changes_to_tests_force_a_test_integrity_assessment() {
 fn a_general_command_cannot_stand_in_for_a_functionality_check() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/config.toml", "[[checks]]\nname = 'build only'\nargv = ['git', 'version']\n");
-    let task = repo.ok(&["build", "Review documentation", "--criterion", "Has expected content", "--plan", "Check content"]);
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'build only'\nargv = ['git', 'version']\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Review documentation",
+        "--criterion",
+        "Has expected content",
+        "--plan",
+        "Check content",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let review = repo.ok(&["review", id]);
     repo.write(".devflow/review.toml", "[aspects.functionality]\noutcome = 'checked'\nnote = 'General command ran'\nevidence = [{kind = 'check', name = 'build only'}]\n");
-    let result = repo.run(&["review", id, "--record", ".devflow/review.toml", "--snapshot",
-        review["quality"]["snapshot"].as_str().unwrap()]);
+    let result = repo.run(&[
+        "review",
+        id,
+        "--record",
+        ".devflow/review.toml",
+        "--snapshot",
+        review["quality"]["snapshot"].as_str().unwrap(),
+    ]);
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("configured functionality check"));
 }
@@ -677,16 +693,66 @@ fn a_general_command_cannot_stand_in_for_a_functionality_check() {
 fn timed_out_checks_stop_child_processes_in_their_group() {
     let repo = Repo::new();
     repo.ok(&["init"]);
-    repo.write(".devflow/slow.sh", "(sleep 2; touch .devflow/escaped) &\nwait\n");
-    repo.write(".devflow/config.toml",
-        "[[checks]]\nname = 'slow'\nargv = ['/bin/sh', '.devflow/slow.sh']\ntimeout_seconds = 1\n");
-    let task = repo.ok(&["build", "Check timeout", "--criterion", "Check finishes", "--plan", "Run the slow check"]);
+    repo.write(
+        ".devflow/slow.sh",
+        "(sleep 2; touch .devflow/escaped) &\nwait\n",
+    );
+    repo.write(
+        ".devflow/config.toml",
+        "[[checks]]\nname = 'slow'\nargv = ['/bin/sh', '.devflow/slow.sh']\ntimeout_seconds = 1\n",
+    );
+    let task = repo.ok(&[
+        "build",
+        "Check timeout",
+        "--criterion",
+        "Check finishes",
+        "--plan",
+        "Run the slow check",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let pending = parse(&repo.run(&["verify", id]));
     let digest = pending["config_digest"].as_str().unwrap();
     let verification = repo.run(&["verify", id, "--approve-config", digest]);
     assert!(!verification.status.success());
-    assert_eq!(parse(&verification)["evidence"]["checks"][0]["status"], "timed_out");
+    assert_eq!(
+        parse(&verification)["evidence"]["checks"][0]["status"],
+        "timed_out"
+    );
     std::thread::sleep(std::time::Duration::from_millis(1300));
     assert!(!repo.path().join(".devflow/escaped").exists());
+}
+
+#[test]
+fn risk_policy_prevents_marking_required_security_review_inapplicable() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml",
+        "[[checks]]\nname = 'behavior'\ncategory = 'functionality'\nargv = ['git', 'diff', '--check']\n\n[[checks]]\nname = 'security'\ncategory = 'security'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Review access control", "--path", "README.md", "--criterion",
+        "No whitespace errors in documented access rules", "--plan", "Inspect and verify the documented rules"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let task = repo.ok(&["specify", id, "--criterion-check", "1=behavior"]);
+    repo.ok(&["approve-risk", id, task["task_digest"].as_str().unwrap()]);
+    let report = repo.quality_review(id, "behavior", "");
+    assert!(report["quality"]["blockers"].to_string().contains("security is required"));
+    let digest = parse(&repo.run(&["verify", id]))["config_digest"].as_str().unwrap().to_owned();
+    let result = repo.ok(&["verify", id, "--approve-config", &digest]);
+    assert_eq!(result["checks_passed"], true);
+    assert_eq!(result["delivery_ready"], false);
+    assert!(!repo.run(&["complete", id]).status.success());
+}
+
+#[test]
+fn review_and_completion_share_the_task_mutation_lock() {
+    let (repo, id, _) = quality_fixture();
+    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false)
+        .open(repo.path().join(".devflow/tasks").join(&id).join("task.lock")).unwrap();
+    lock.lock().unwrap();
+    for command in ["review", "complete"] {
+        let blocked = repo.run(&[command, &id]);
+        assert!(!blocked.status.success());
+        assert!(String::from_utf8_lossy(&blocked.stderr).contains("could not lock task"));
+    }
+    drop(lock);
+    assert_eq!(repo.ok(&["review", &id])["quality"]["review_current"], false);
 }

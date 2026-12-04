@@ -309,7 +309,8 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let result = command.args(&check.argv[1..])
+        let result = command
+            .args(&check.argv[1..])
             .current_dir(&project.root)
             .env_clear()
             .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))

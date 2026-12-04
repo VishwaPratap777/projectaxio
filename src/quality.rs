@@ -46,9 +46,13 @@ impl Anchor {
         let (path, line) = location
             .rsplit_once(':')
             .context("expected a repository path and line, such as src/lib.rs:12")?;
-        let line: usize = line.parse().context("source line must be a positive integer")?;
+        let line: usize = line
+            .parse()
+            .context("source line must be a positive integer")?;
         ensure!(
-            inventory.binary_search_by(|file| file.as_path().cmp(Path::new(path))).is_ok(),
+            inventory
+                .binary_search_by(|file| file.as_path().cmp(Path::new(path)))
+                .is_ok(),
             "evidence must reference an eligible repository file: {path}"
         );
         let source = context::source(project, Path::new(path))?
@@ -215,13 +219,23 @@ pub fn record(
         "review snapshot is stale; inspect the current changes before recording"
     );
     const MAX_REPORT_BYTES: u64 = 256 * 1024;
-    ensure!(fs::metadata(report_path)?.is_file(), "review report must be a regular file");
+    ensure!(
+        fs::metadata(report_path)?.is_file(),
+        "review report must be a regular file"
+    );
     let file = fs::File::open(report_path)?;
     let mut report = String::new();
-    file.take(MAX_REPORT_BYTES + 1).read_to_string(&mut report)?;
-    ensure!(report.len() as u64 <= MAX_REPORT_BYTES, "review report exceeds 256 KiB");
+    file.take(MAX_REPORT_BYTES + 1)
+        .read_to_string(&mut report)?;
+    ensure!(
+        report.len() as u64 <= MAX_REPORT_BYTES,
+        "review report exceeds 256 KiB"
+    );
     let report: Report = toml::from_str(&report).map_err(|error: toml::de::Error| {
-        anyhow::anyhow!("invalid review report TOML at byte range {:?}", error.span())
+        anyhow::anyhow!(
+            "invalid review report TOML at byte range {:?}",
+            error.span()
+        )
     })?;
     let inventory = context::files(project)?;
     let previous = read(project, task)?;
@@ -298,9 +312,8 @@ pub fn record(
                 &resolution.regression_check,
                 &resolution.no_regression_test_reason,
             ) {
-                (Some(name), None) => {
-                    Reference::Check { name: name.clone() }.validate(project, &config, &inventory)?
-                }
+                (Some(name), None) => Reference::Check { name: name.clone() }
+                    .validate(project, &config, &inventory)?,
                 (None, Some(reason)) if !reason.trim().is_empty() => {}
                 _ => bail!(
                     "resolution for {id} needs a regression check or a reason one is inapplicable"

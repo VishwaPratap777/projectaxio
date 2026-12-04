@@ -728,14 +728,27 @@ fn risk_policy_prevents_marking_required_security_review_inapplicable() {
     repo.ok(&["init"]);
     repo.write(".devflow/config.toml",
         "[[checks]]\nname = 'behavior'\ncategory = 'functionality'\nargv = ['git', 'diff', '--check']\n\n[[checks]]\nname = 'security'\ncategory = 'security'\nargv = ['git', 'diff', '--check']\n");
-    let task = repo.ok(&["build", "Review access control", "--path", "README.md", "--criterion",
-        "No whitespace errors in documented access rules", "--plan", "Inspect and verify the documented rules"]);
+    let task = repo.ok(&[
+        "build",
+        "Review access control",
+        "--path",
+        "README.md",
+        "--criterion",
+        "No whitespace errors in documented access rules",
+        "--plan",
+        "Inspect and verify the documented rules",
+    ]);
     let id = task["task"]["id"].as_str().unwrap();
     let task = repo.ok(&["specify", id, "--criterion-check", "1=behavior"]);
     repo.ok(&["approve-risk", id, task["task_digest"].as_str().unwrap()]);
     let report = repo.quality_review(id, "behavior", "");
-    assert!(report["quality"]["blockers"].to_string().contains("security is required"));
-    let digest = parse(&repo.run(&["verify", id]))["config_digest"].as_str().unwrap().to_owned();
+    assert!(report["quality"]["blockers"]
+        .to_string()
+        .contains("security is required"));
+    let digest = parse(&repo.run(&["verify", id]))["config_digest"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let result = repo.ok(&["verify", id, "--approve-config", &digest]);
     assert_eq!(result["checks_passed"], true);
     assert_eq!(result["delivery_ready"], false);
@@ -745,8 +758,17 @@ fn risk_policy_prevents_marking_required_security_review_inapplicable() {
 #[test]
 fn review_and_completion_share_the_task_mutation_lock() {
     let (repo, id, _) = quality_fixture();
-    let lock = fs::OpenOptions::new().write(true).create(true).truncate(false)
-        .open(repo.path().join(".devflow/tasks").join(&id).join("task.lock")).unwrap();
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(
+            repo.path()
+                .join(".devflow/tasks")
+                .join(&id)
+                .join("task.lock"),
+        )
+        .unwrap();
     lock.lock().unwrap();
     for command in ["review", "complete"] {
         let blocked = repo.run(&[command, &id]);
@@ -754,5 +776,8 @@ fn review_and_completion_share_the_task_mutation_lock() {
         assert!(String::from_utf8_lossy(&blocked.stderr).contains("could not lock task"));
     }
     drop(lock);
-    assert_eq!(repo.ok(&["review", &id])["quality"]["review_current"], false);
+    assert_eq!(
+        repo.ok(&["review", &id])["quality"]["review_current"],
+        false
+    );
 }

@@ -28,12 +28,12 @@ Configure checks in `.devflow/config.toml`. For example:
 
 ```toml
 [[checks]]
-name = "diff check"
+name = "documentation test"
 category = "functionality"
-argv = ["git", "diff", "--check"]
+argv = ["grep", "-Fx", "axiom init", "README.md"]
 ```
 
-Map the first acceptance criterion to a check with `axiom specify <task-id> --criterion-check "1=diff check"` when that check actually proves the criterion. The CLI reports check results and mapped acceptance separately.
+Map the first acceptance criterion to a check with `axiom specify <task-id> --criterion-check "1=documentation test"` when that check actually proves the criterion. The CLI reports check results and mapped acceptance separately. Projects with an existing task should keep its baseline commands intact and add a new functionality check when needed.
 
 Once edits are ready, run `axiom verify <task-id>` to inspect the expected configuration digest. Review the configuration before supplying its digest to `axiom verify <task-id> --approve-config <digest>`. The digest ties the request to the command list you reviewed. Each check inherits the agent host's execution permissions. Axiom records observed exit status and timing and suppresses subprocess output in this version. Check results become stale when the task, configuration, or worktree fingerprint changes.
 
@@ -51,7 +51,7 @@ Run `axiom checkpoint <id> <label>` before handing off a longer task. `axiom res
 
 ## Mandatory quality review
 
-Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Functionality must cite a check configured with `category = "functionality"` that exercises the expected behavior. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
+Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Functionality must cite a check configured with `category = "functionality"` that exercises the expected behavior. Keep the report below 256 KiB. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
 
 ```toml
 [aspects.functionality]

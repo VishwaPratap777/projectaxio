@@ -99,15 +99,15 @@ impl Index {
                         key,
                         definition.name,
                         definition.kind,
-                        definition.first_line,
-                        definition.last_line
+                        i64::try_from(definition.first_line)?,
+                        i64::try_from(definition.last_line)?
                     ])?;
                 }
                 let mut insert_call = transaction.prepare(
                     "INSERT INTO call_site (path, name, source_line) VALUES (?1, ?2, ?3)",
                 )?;
                 for call in syntax.calls {
-                    insert_call.execute(params![key, call.name, call.line])?;
+                    insert_call.execute(params![key, call.name, i64::try_from(call.line)?])?;
                 }
             }
             stats.indexed += 1;
@@ -139,8 +139,8 @@ impl Index {
                 path: PathBuf::from(row.get::<_, String>(0)?),
                 name: row.get(1)?,
                 kind: row.get(2)?,
-                first_line: row.get(3)?,
-                last_line: row.get(4)?,
+                first_line: read_line(row, 3)?,
+                last_line: read_line(row, 4)?,
                 excerpt: None,
             })
         })?;
@@ -202,7 +202,7 @@ impl Index {
         let results = query.query_map([name], |row| {
             Ok(CallSite {
                 path: PathBuf::from(row.get::<_, String>(0)?),
-                line: row.get(1)?,
+                line: read_line(row, 1)?,
             })
         })?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -219,4 +219,9 @@ impl Index {
         })?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
     }
+}
+
+fn read_line(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<usize> {
+    let line: i64 = row.get(column)?;
+    usize::try_from(line).map_err(|_| rusqlite::Error::IntegralValueOutOfRange(column, line))
 }

@@ -1,0 +1,67 @@
+mod common;
+
+use common::{parse, Repo};
+use std::fs;
+
+#[test]
+fn bug_workflow_records_current_evidence_and_detects_changed_inputs() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'syntax'\nargv = ['git', 'diff', '--check']\n");
+
+    let task = repo.ok(&["fix", "Correct documentation", "--path", "README.md"]);
+    assert_eq!(task["stage"], "specify");
+    let id = task["task"]["id"].as_str().unwrap();
+    let task = repo.ok(&["specify", id, "--criterion", "Contains the corrected term"]);
+    assert_eq!(task["stage"], "debug");
+    let task = repo.ok(&["specify", id, "--root-cause", "Stale term in README"]);
+    assert_eq!(task["stage"], "implement");
+    repo.write("README.md", "corrected term\n");
+
+    let pending = repo.run(&["verify", id]);
+    assert!(!pending.status.success());
+    let pending = parse(&pending);
+    let digest = pending["config_digest"].as_str().unwrap();
+    let result = repo.ok(&["verify", id, "--approve-config", digest]);
+    assert_eq!(result["evidence"]["checks"][0]["status"], "passed");
+    let persisted = repo.ok(&["verify", id]);
+    assert_eq!(result, persisted);
+
+    repo.write("README.md", "changed after verification\n");
+    let stale = repo.run(&["verify", id]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("stale"));
+}
+
+#[test]
+fn installation_creates_the_same_entrypoint_in_both_hosts() {
+    let repo = Repo::new();
+    repo.ok(&["install", "both"]);
+    let codex = fs::read(repo.path().join(".agents/skills/axiom/SKILL.md")).unwrap();
+    let claude = fs::read(repo.path().join(".claude/skills/axiom/SKILL.md")).unwrap();
+    assert_eq!(codex, claude);
+    repo.ok(&["install", "both"]);
+}
+
+#[test]
+fn installation_preserves_a_custom_skill() {
+    let repo = Repo::new();
+    let path = ".claude/skills/axiom/SKILL.md";
+    repo.write(path, "User-owned skill");
+    let result = repo.run(&["install", "both"]);
+    assert!(!result.status.success());
+    assert_eq!(fs::read_to_string(repo.path().join(path)).unwrap(), "User-owned skill");
+    assert!(!repo.path().join(".agents/skills/axiom/SKILL.md").exists());
+}
+
+#[test]
+fn context_skips_sensitive_and_ignored_paths() {
+    let repo = Repo::new();
+    repo.write(".gitignore", "local.txt\n");
+    repo.write(".env.local", "fixture hidden secret\n");
+    repo.write("local.txt", "fixture ignored text\n");
+    let results = repo.ok(&["context", "fixture"]);
+    let matches = results["matches"].as_array().unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0]["path"], "README.md");
+}

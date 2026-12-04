@@ -1,4 +1,5 @@
 use crate::{
+    approval,
     policy::{self, Mode},
     project::{atomic_write, digest, ensure_real_path, CheckCategory, Project},
     task::Task,
@@ -82,7 +83,8 @@ fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> 
     let changed = changed_files(project, &task.base_revision)?;
     let changed_strings = changed.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
     let route = policy::route(task.kind, &task.summary, &changed_strings, Some(task.route.mode));
-    ensure!(route.mode != Mode::Deep, "worktree has high-risk changes; human review is required");
+    ensure!(route.mode != Mode::Deep || task.route.mode == Mode::Deep,
+        "worktree has high-risk changes; update the task scope and obtain human review");
     let outside = changed.iter()
         .filter(|path| !task.scope.iter().any(|scope| scope_matches(path, scope)))
         .map(|path| path.display().to_string())
@@ -178,7 +180,8 @@ pub fn stats(project: &Project, task: &Task) -> Result<Option<Stats>> {
 }
 
 pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
-    ensure!(task.next_stage() == "implement", "task must reach implementation before verification");
+    let approved_risk = task.route.mode == Mode::Deep && approval::matches(project, task)?;
+    ensure!(task.stage_with_approval(approved_risk) == "implement", "task must reach implementation before verification");
     let required = validate_scope(project, task)?;
     let (config, config_digest) = project.config()?;
     ensure!(config_digest == approved, "approval does not match current configuration digest");

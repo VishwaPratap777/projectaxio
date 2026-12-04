@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+mod approval;
 mod cli;
 mod context;
 mod integrations;

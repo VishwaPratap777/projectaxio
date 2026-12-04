@@ -1,5 +1,5 @@
 use crate::{
-    context,
+    approval, context,
     integrations::{self, Host},
     policy::{self, Kind, Mode},
     project::Project,
@@ -48,6 +48,8 @@ enum Action {
         #[arg(long = "criterion-check")]
         criterion_checks: Vec<String>,
     },
+    /// Record the task digest explicitly approved by the human reviewer.
+    ApproveRisk { id: String, reviewed_digest: String },
     /// Recover the current state of a task.
     Resume { id: String },
     /// Search repository text within a JSON byte budget.
@@ -83,8 +85,10 @@ struct OpenTask {
     mode: Option<Mode>,
 }
 
-fn described_task(task: Task) -> Value {
-    json!({ "stage": task.next_stage(), "task": task })
+fn described_task(project: &Project, task: Task) -> Result<Value> {
+    let approved = task.route.mode == Mode::Deep && approval::matches(project, &task)?;
+    Ok(json!({ "stage": task.stage_with_approval(approved), "task": task,
+        "task_digest": task.digest()?, "risk_approved": approved }))
 }
 
 fn normalize_paths(paths: Vec<String>) -> Result<Vec<String>> {
@@ -113,9 +117,9 @@ fn open(project: &Project, kind: Kind, args: OpenTask) -> Result<Value> {
     let scope = normalize_paths(args.path)?;
     validate_text(&args.criterion)?;
     project.config()?;
-    Ok(described_task(Task::create(
+    described_task(project, Task::create(
         project, kind, args.summary, scope, args.criterion, args.plan, args.mode,
-    )?))
+    )?)
 }
 
 pub fn run() -> Result<ExitCode> {
@@ -165,9 +169,15 @@ pub fn run() -> Result<ExitCode> {
                 }
             }
             task.save(&project)?;
-            described_task(task)
+            described_task(&project, task)?
         }
-        Action::Resume { id } => described_task(Task::load(&project, &id)?),
+        Action::ApproveRisk { id, reviewed_digest } => {
+            let _lock = Task::lock(&project, &id)?;
+            let task = Task::load(&project, &id)?;
+            approval::record(&project, &task, reviewed_digest)?;
+            described_task(&project, task)?
+        }
+        Action::Resume { id } => described_task(&project, Task::load(&project, &id)?)?,
         Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
         Action::Verify { id, approve_config } => {
             let _lock = Task::lock(&project, &id)?;

@@ -68,11 +68,15 @@ impl Task {
     }
 
     pub fn next_stage(&self) -> &'static str {
+        self.stage_with_approval(false)
+    }
+
+    pub fn stage_with_approval(&self, approved: bool) -> &'static str {
         if self.criteria.is_empty() {
             "specify"
         } else if self.route.mode != Mode::Fast && self.plan.as_deref().unwrap_or("").trim().is_empty() {
             "plan"
-        } else if self.route.mode == Mode::Deep {
+        } else if self.route.mode == Mode::Deep && !approved {
             "human_review"
         } else if self.kind == Kind::Bug && self.root_cause.is_none() {
             "debug"

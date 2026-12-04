@@ -29,7 +29,8 @@ impl Project {
     pub fn discover() -> Result<Self> {
         let output = Command::new("git").args(["rev-parse", "--show-toplevel"]).output()?;
         anyhow::ensure!(output.status.success(), "run Axiom inside a Git worktree");
-        let root = PathBuf::from(String::from_utf8(output.stdout)?.trim_end());
+        let raw = String::from_utf8(output.stdout)?;
+        let root = PathBuf::from(raw.strip_suffix('\n').unwrap_or(&raw));
         let state = root.join(".devflow");
         ensure_real_path(&state)?;
         Ok(Self { root, state })

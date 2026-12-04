@@ -97,3 +97,22 @@ fn required_migration_checks_cannot_be_replaced_by_general_checks() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("Migration gate"));
 }
+
+#[test]
+fn passing_commands_need_explicit_acceptance_mappings() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Check formatting", "--criterion", "No new whitespace errors",
+        "--plan", "Run the targeted check"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    let checks_only = repo.ok(&["verify", id, "--approve-config", digest]);
+    assert_eq!(checks_only["checks_passed"], true);
+    assert_eq!(checks_only["acceptance_verified"], false);
+
+    repo.ok(&["specify", id, "--criterion-check", "1=diff"]);
+    let mapped = repo.ok(&["verify", id, "--approve-config", digest]);
+    assert_eq!(mapped["acceptance_verified"], true);
+}

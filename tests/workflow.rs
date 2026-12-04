@@ -65,3 +65,20 @@ fn context_skips_sensitive_and_ignored_paths() {
     assert_eq!(matches.len(), 1);
     assert_eq!(matches[0]["path"], "README.md");
 }
+
+#[test]
+fn deep_approval_is_bound_to_the_reviewed_plan() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    let task = repo.ok(&["build", "Add a migration", "--path", "migrations",
+        "--criterion", "Migration can be rolled back", "--plan", "Test on temporary data"]);
+    assert_eq!(task["stage"], "human_review");
+    let id = task["task"]["id"].as_str().unwrap();
+    assert!(!repo.run(&["approve-risk", id, "invalid-digest"]).status.success());
+    let digest = task["task_digest"].as_str().unwrap();
+    let approved = repo.ok(&["approve-risk", id, digest]);
+    assert_eq!(approved["stage"], "implement");
+    let revised = repo.ok(&["specify", id, "--plan", "Change the approved plan"]);
+    assert_eq!(revised["stage"], "human_review");
+    assert_eq!(revised["risk_approved"], false);
+}

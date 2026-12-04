@@ -297,14 +297,25 @@ pub fn run() -> Result<ExitCode> {
                 let evidence = verify::run(&project, &task, &approved)?;
                 success = evidence.passed();
                 json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
-            } else if let Some(evidence) = verify::inspect(&project, &task)? {
-                success = evidence.passed();
-                json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
             } else {
-                let (_, config_digest) = project.config()?;
-                success = false;
-                json!({ "status": "pending", "config_digest": config_digest,
-                    "configuration": project.state.join("config.toml") })
+                match verify::inspect(&project, &task) {
+                    Ok(Some(evidence)) => {
+                        success = evidence.passed();
+                        json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
+                    }
+                    result => {
+                        let status = match result {
+                            Ok(None) => "pending",
+                            Err(error) if error.is::<verify::StaleEvidence>() => "stale",
+                            Err(error) => return Err(error),
+                            Ok(Some(_)) => unreachable!("current evidence handled above"),
+                        };
+                        let (_, config_digest) = project.config()?;
+                        success = false;
+                        json!({ "status": status, "config_digest": config_digest,
+                            "configuration": project.state.join("config.toml") })
+                    }
+                }
             }
         }
         Action::Complete { id } => {

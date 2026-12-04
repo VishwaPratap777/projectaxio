@@ -30,7 +30,7 @@ fn bug_workflow_records_current_evidence_and_detects_changed_inputs() {
     repo.write("README.md", "changed after verification\n");
     let stale = repo.run(&["verify", id]);
     assert!(!stale.status.success());
-    assert!(String::from_utf8_lossy(&stale.stderr).contains("stale"));
+    assert_eq!(parse(&stale)["status"], "stale");
 }
 
 #[test]

@@ -1,0 +1,73 @@
+use crate::{policy::{self, Kind, Mode, Route}, project::{atomic_write, digest, ensure_real_path, Project}};
+use anyhow::{ensure, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::fs;
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Task {
+    pub version: u32,
+    pub id: String,
+    pub kind: Kind,
+    pub summary: String,
+    pub base_revision: String,
+    pub scope: Vec<String>,
+    pub criteria: Vec<String>,
+    pub plan: Option<String>,
+    pub root_cause: Option<String>,
+    pub route: Route,
+}
+
+impl Task {
+    pub fn create(
+        project: &Project, kind: Kind, summary: String, scope: Vec<String>,
+        criteria: Vec<String>, plan: Option<String>, mode: Option<Mode>,
+    ) -> Result<Self> {
+        ensure!(!summary.trim().is_empty(), "task summary is empty");
+        let directory = project.state.join("tasks");
+        ensure_real_path(&directory)?;
+        fs::create_dir_all(&directory)?;
+        let temporary = tempfile::Builder::new().prefix("task-").tempdir_in(&directory)?;
+        let id = temporary.path().file_name().context("missing task id")?.to_string_lossy().into_owned();
+        let task = Self {
+            version: 1, id, kind, route: policy::route(kind, &summary, &scope, mode), summary,
+            base_revision: project.head()?, scope, criteria, plan, root_cause: None,
+        };
+        task.save(project)?;
+        temporary.keep();
+        Ok(task)
+    }
+
+    pub fn load(project: &Project, id: &str) -> Result<Self> {
+        ensure!(id.starts_with("task-") && id.len() > 5 &&
+            id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'), "invalid task ID");
+        let path = project.state.join("tasks").join(id).join("task.json");
+        ensure_real_path(&path)?;
+        let task: Self = serde_json::from_slice(&fs::read(&path).with_context(|| format!("read task {id}"))?)?;
+        ensure!(task.version == 1 && task.id == id, "task does not match current schema or ID");
+        Ok(task)
+    }
+
+    pub fn save(&self, project: &Project) -> Result<()> {
+        atomic_write(&project.state.join("tasks").join(&self.id).join("task.json"), &serde_json::to_vec_pretty(self)?)
+    }
+
+    pub fn next_stage(&self) -> &'static str {
+        if self.criteria.is_empty() {
+            "specify"
+        } else if self.route.mode != Mode::Fast && self.plan.as_deref().unwrap_or("").trim().is_empty() {
+            "plan"
+        } else if self.route.mode == Mode::Deep {
+            "human_review"
+        } else if self.kind == Kind::Bug && self.root_cause.is_none() {
+            "debug"
+        } else if self.kind == Kind::Plan {
+            "plan_ready"
+        } else {
+            "implement"
+        }
+    }
+
+    pub fn digest(&self) -> Result<String> {
+        Ok(digest(&serde_json::to_vec(self)?))
+    }
+}

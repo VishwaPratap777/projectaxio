@@ -7,6 +7,7 @@ use crate::{
     project::Project,
     spec,
     task::Task,
+    usage::{self, Tokens},
     verify,
 };
 use anyhow::{ensure, Result};
@@ -100,6 +101,18 @@ enum Action {
     Review { id: String },
     /// Summarize observed verification time for a task.
     Stats { id: String },
+    /// Record cumulative tokens reported for this task by the agent host.
+    RecordUsage {
+        id: String,
+        #[arg(long)]
+        provider: String,
+        #[arg(long)]
+        input: u64,
+        #[arg(long)]
+        output: u64,
+        #[arg(long)]
+        cached_input: u64,
+    },
     /// Inspect the repository and its Axiom configuration.
     Doctor,
 }
@@ -232,14 +245,17 @@ pub fn run() -> Result<ExitCode> {
             }
         }
         Action::Context { query, budget, task } => {
-            let default = match task {
-                Some(id) => Task::load(&project, &id)?.route.mode.context_budget(),
-                None => Mode::Standard.context_budget(),
-            };
+            let task = task.map(|id| Task::load(&project, &id)).transpose()?;
+            let default = task.as_ref().map_or(Mode::Standard, |task| task.route.mode).context_budget();
             let budget = budget.unwrap_or(default);
             let matches = context::search(&project, &query, budget)?;
             let bytes = serde_json::to_vec(&matches)?.len();
-            json!({ "matches": matches, "payload_bytes": bytes, "budget_bytes": budget })
+            if let Some(task) = &task {
+                let _lock = Task::lock(&project, &task.id)?;
+                usage::record_context(&project, task, bytes)?;
+            }
+            json!({ "matches": matches, "payload_bytes": bytes, "budget_bytes": budget,
+                "estimated_context_tokens": bytes.div_ceil(4) })
         }
         Action::Index { search } => {
             let mut index = Index::open(&project)?;
@@ -283,7 +299,13 @@ pub fn run() -> Result<ExitCode> {
         Action::Stats { id } => {
             let task = Task::load(&project, &id)?;
             json!({ "task_id": id, "verification": verify::stats(&project, &task)?,
-                "provider_usage": null })
+                "usage": usage::read(&project, &task)? })
+        }
+        Action::RecordUsage { id, provider, input, output, cached_input } => {
+            let _lock = Task::lock(&project, &id)?;
+            let task = Task::load(&project, &id)?;
+            usage::set_provider_totals(&project, &task, Tokens { provider, input, output, cached_input })?;
+            json!({ "usage": usage::read(&project, &task)? })
         }
         Action::Doctor => {
             let config = project.config();

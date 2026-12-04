@@ -12,6 +12,7 @@ mod project;
 mod spec;
 mod syntax;
 mod task;
+mod usage;
 mod verify;
 
 fn main() -> Result<std::process::ExitCode> {

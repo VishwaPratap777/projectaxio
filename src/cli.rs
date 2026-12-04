@@ -63,8 +63,10 @@ enum Action {
     /// Search repository text within a JSON byte budget.
     Context {
         query: String,
-        #[arg(long, default_value_t = 4000)]
-        budget: usize,
+        #[arg(long)]
+        budget: Option<usize>,
+        #[arg(long)]
+        task: Option<String>,
     },
     /// Refresh the local source index and optionally query full-text search.
     Index {
@@ -217,7 +219,16 @@ pub fn run() -> Result<ExitCode> {
                 described_task(&project, task)?
             }
         }
-        Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
+        Action::Context { query, budget, task } => {
+            let default = match task {
+                Some(id) => Task::load(&project, &id)?.route.mode.context_budget(),
+                None => Mode::Standard.context_budget(),
+            };
+            let budget = budget.unwrap_or(default);
+            let matches = context::search(&project, &query, budget)?;
+            let bytes = serde_json::to_vec(&matches)?.len();
+            json!({ "matches": matches, "payload_bytes": bytes, "budget_bytes": budget })
+        }
         Action::Index { search } => {
             let mut index = Index::open(&project)?;
             let refresh = index.refresh(&project)?;

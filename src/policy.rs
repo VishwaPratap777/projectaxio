@@ -10,6 +10,16 @@ pub enum Mode {
     Deep,
 }
 
+impl Mode {
+    pub fn context_budget(self) -> usize {
+        match self {
+            Self::Fast => 2500,
+            Self::Standard => 6000,
+            Self::Deep => 12_000,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {

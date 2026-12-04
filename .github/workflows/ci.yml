@@ -21,10 +21,15 @@ jobs:
       - run: rustup update stable
       - run: cargo test --locked
       - run: git diff --check
-      - name: Inspect formatting
+      - run: cargo fmt --all -- --check
+      - name: Export public commit objects for bootstrap reconciliation
         if: matrix.os == 'ubuntu-latest'
+        shell: bash
         run: |
-          cargo fmt --all
-          printf 'AXIOM_FORMAT_PATCH='
-          git diff --binary | gzip -c | base64 -w0
+          git fetch --unshallow origin main
+          printf 'AXIOM_PUBLIC_COMMITS='
+          for commit in $(git rev-list FETCH_HEAD); do
+            printf '%s %s\n' "$commit" "$(git cat-file -s "$commit")"
+            git cat-file commit "$commit"
+          done | gzip -c | base64 -w0
           printf '\n'

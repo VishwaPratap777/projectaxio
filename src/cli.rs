@@ -196,7 +196,7 @@ pub fn run() -> Result<ExitCode> {
         Action::Symbol { name } => {
             let mut index = Index::open(&project)?;
             index.refresh(&project)?;
-            json!({ "definitions": index.symbols(&name)? })
+            json!({ "definitions": index.symbols(&name)?, "syntactic_calls": index.calls(&name)? })
         }
         Action::Verify { id, approve_config } => {
             let _lock = Task::lock(&project, &id)?;

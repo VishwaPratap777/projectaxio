@@ -22,6 +22,12 @@ pub struct Symbol {
     pub last_line: usize,
 }
 
+#[derive(Serialize)]
+pub struct CallSite {
+    pub path: PathBuf,
+    pub line: usize,
+}
+
 pub struct Index(Connection);
 
 impl Index {
@@ -107,6 +113,18 @@ impl Index {
             kind: row.get(2)?,
             first_line: row.get(3)?,
             last_line: row.get(4)?,
+        }))?;
+        Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn calls(&self, name: &str) -> Result<Vec<CallSite>> {
+        let mut query = self.0.prepare(
+            "SELECT DISTINCT path, source_line FROM call_site WHERE name = ?1
+             ORDER BY path COLLATE BINARY, source_line LIMIT 40",
+        )?;
+        let results = query.query_map([name], |row| Ok(CallSite {
+            path: PathBuf::from(row.get::<_, String>(0)?),
+            line: row.get(1)?,
         }))?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
     }

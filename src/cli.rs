@@ -74,7 +74,11 @@ enum Action {
         search: Option<String>,
     },
     /// Find definitions for a Rust or TypeScript symbol.
-    Symbol { name: String },
+    Symbol {
+        name: String,
+        #[arg(long, default_value_t = 6000)]
+        budget: usize,
+    },
     /// Save a project note with a committed source reference.
     Remember { topic: Topic, note: String, source: std::path::PathBuf },
     /// Find saved project notes and see whether their sources changed.
@@ -235,10 +239,10 @@ pub fn run() -> Result<ExitCode> {
             let matches = search.as_deref().map(|phrase| index.search(phrase)).transpose()?;
             json!({ "refresh": refresh, "matches": matches })
         }
-        Action::Symbol { name } => {
+        Action::Symbol { name, budget } => {
             let mut index = Index::open(&project)?;
             index.refresh(&project)?;
-            json!({ "definitions": index.symbols(&name)?, "syntactic_calls": index.calls(&name)? })
+            json!({ "definitions": index.packet(&project, &name, budget)?, "syntactic_calls": index.calls(&name)? })
         }
         Action::Remember { topic, note, source } =>
             json!({ "note": memory::remember(&project, topic, note, source)? }),

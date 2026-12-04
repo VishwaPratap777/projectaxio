@@ -20,6 +20,8 @@ pub struct Symbol {
     pub kind: String,
     pub first_line: usize,
     pub last_line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub excerpt: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -113,8 +115,42 @@ impl Index {
             kind: row.get(2)?,
             first_line: row.get(3)?,
             last_line: row.get(4)?,
+            excerpt: None,
         }))?;
         Ok(results.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn packet(&self, project: &Project, name: &str, budget: usize) -> Result<Vec<Symbol>> {
+        ensure!((2..=20_000).contains(&budget), "symbol byte budget must be between 2 and 20000");
+        let mut remaining = budget - 2;
+        let mut result = Vec::new();
+        for mut symbol in self.symbols(name)? {
+            let Some(content) = context::source(project, &symbol.path)? else { continue; };
+            let hash: String = self.0.query_row(
+                "SELECT content_sha FROM source WHERE path = ?1",
+                [symbol.path.to_string_lossy().as_ref()],
+                |row| row.get(0),
+            )?;
+            if digest(content.as_bytes()) != hash {
+                continue;
+            }
+            let text = content.lines().skip(symbol.first_line.saturating_sub(1))
+                .take(symbol.last_line.saturating_sub(symbol.first_line).saturating_add(1).min(60))
+                .flat_map(|line| line.chars().take(240).chain(std::iter::once('\n')))
+                .take(2500).collect();
+            symbol.excerpt = Some(text);
+            let separator = usize::from(!result.is_empty());
+            let mut size = serde_json::to_vec(&symbol)?.len() + separator;
+            if size > remaining {
+                symbol.excerpt = None;
+                size = serde_json::to_vec(&symbol)?.len() + separator;
+            }
+            if size <= remaining {
+                result.push(symbol);
+                remaining -= size;
+            }
+        }
+        Ok(result)
     }
 
     pub fn calls(&self, name: &str) -> Result<Vec<CallSite>> {

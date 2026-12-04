@@ -27,7 +27,7 @@ jobs:
           python3 -m venv "${RUNNER_TEMP}/axiom-benchmark"
           "${RUNNER_TEMP}/axiom-benchmark/bin/pip" install 'tiktoken==0.12.0'
           npm install --prefix "${RUNNER_TEMP}/openspec-benchmark" '@fission-ai/openspec@2.3.0'
-      - name: Compare workflow context and elapsed time
+      - name: Compare speed, context, and regression results
         run: |
           "${RUNNER_TEMP}/axiom-benchmark/bin/python" benchmarks/tiny_fix.py \
             --axiom target/debug/axiom \

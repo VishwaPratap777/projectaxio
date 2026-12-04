@@ -1,8 +1,10 @@
-"""Replay a one-line fix and count workflow context with tiktoken 0.12.0.
+"""Replay three one-line fixes and measure workflow context, speed, and verification.
 
 Run with isolated tool configuration, OpenSpec 2.3.0, and a built Axiom binary.
 """
 import argparse
+import ast
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -15,14 +17,9 @@ from time import perf_counter_ns
 import tiktoken
 
 ENCODING = tiktoken.get_encoding("o200k_base")
-REQUEST = "Accept a reservation for exactly the number of seats remaining."
-CRITERION = "An exact-capacity request succeeds, while zero and over-capacity requests still fail."
-CHANGE = "accept-exact-capacity"
-REGRESSION = "capacity regression"
 ROUNDS = 10
-SOURCE = "def can_reserve(requested, remaining):\n    return 0 < requested < remaining\n"
-FIXED = SOURCE.replace("requested < remaining", "requested <= remaining")
-TEST = """from seats import can_reserve
+CAPACITY_SOURCE = "def can_reserve(requested, remaining):\n    return 0 < requested < remaining\n"
+CAPACITY_TEST = """from seats import can_reserve
 
 assert can_reserve(2, 3)
 assert can_reserve(3, 3), "an exact-capacity request should succeed"
@@ -30,7 +27,7 @@ assert not can_reserve(4, 3)
 assert not can_reserve(0, 3)
 """
 
-ARTIFACTS = {
+CAPACITY_ARTIFACTS = {
     "proposal": ("proposal.md", """## Why
 
 A request for all remaining seats is rejected.
@@ -88,6 +85,132 @@ Check that over-capacity requests still fail.
 }
 
 
+@dataclass(frozen=True)
+class Fixture:
+    name: str
+    change: str
+    path: str
+    symbol: str
+    request: str
+    criterion: str
+    cause: str
+    source: str
+    fixed: str
+    test: str
+    failure: str
+
+    @property
+    def check(self):
+        return f"{self.name} regression"
+
+
+FIXTURES = (
+    Fixture(
+        "capacity", "accept-exact-capacity", "seats.py", "can_reserve",
+        "Accept a reservation for exactly the number of seats remaining.",
+        "An exact-capacity request succeeds, while zero and over-capacity requests still fail.",
+        "The upper bound excludes equality.",
+        CAPACITY_SOURCE, CAPACITY_SOURCE.replace("requested < remaining", "requested <= remaining"),
+        CAPACITY_TEST, "an exact-capacity request should succeed",
+    ),
+    Fixture(
+        "label", "normalize-display-label", "labels.py", "display_label",
+        "Treat whitespace-only display labels as missing and trim valid labels.",
+        "Whitespace-only, empty, and missing labels use the fallback; valid labels are trimmed.",
+        "The truthiness check runs on the untrimmed input.",
+        'def display_label(text: str | None) -> str:\n    return text or "Unknown"\n',
+        'def display_label(text: str | None) -> str:\n    return (text or "").strip() or "Unknown"\n',
+        """from labels import display_label
+
+assert display_label("  ") == "Unknown", "whitespace-only labels should use the fallback"
+assert display_label("  Ada  ") == "Ada"
+assert display_label("") == "Unknown"
+assert display_label(None) == "Unknown"
+assert display_label("Ada") == "Ada"
+""",
+        "whitespace-only labels should use the fallback",
+    ),
+    Fixture(
+        "retry", "respect-zero-retry-delay", "retry.py", "retry_delay",
+        "Honor a retry delay of zero instead of replacing it with the default.",
+        "A zero or positive override is preserved, while a missing override uses the default.",
+        "The fallback uses truthiness and treats zero as absent.",
+        'def retry_delay(override: int | None, default: int = 5) -> int:\n    return override or default\n',
+        'def retry_delay(override: int | None, default: int = 5) -> int:\n    return default if override is None else override\n',
+        """from retry import retry_delay
+
+assert retry_delay(0) == 0, "an explicit zero delay should be honored"
+assert retry_delay(0, default=8) == 0
+assert retry_delay(2) == 2
+assert retry_delay(None) == 5
+assert retry_delay(None, default=8) == 8
+""",
+        "an explicit zero delay should be honored",
+    ),
+)
+
+
+def artifacts(fixture):
+    if fixture.name == "capacity":
+        return CAPACITY_ARTIFACTS
+    return {
+        "proposal": ("proposal.md", f"""## Why
+
+{fixture.cause}
+
+## What Changes
+
+- {fixture.request}
+
+## Capabilities
+
+### New Capabilities
+
+- `{fixture.change}`: {fixture.criterion}
+
+### Modified Capabilities
+
+None.
+
+## Impact
+
+The change affects `{fixture.path}` and is covered by the existing regression.
+"""),
+        "specs": (f"specs/{fixture.change}/spec.md", f"""## ADDED Requirements
+
+### Requirement: Preserve valid inputs and handle the edge case
+
+The implementation SHALL satisfy the expected behavior below.
+
+#### Scenario: Process the input described by the regression
+
+- **WHEN** a caller supplies the input from the targeted regression
+- **THEN** the following behavior is observed: {fixture.criterion}
+"""),
+        "design": ("design.md", f"""## Context
+
+{fixture.cause}
+
+## Goals / Non-Goals
+
+{fixture.request} Preserve unaffected inputs.
+
+## Decisions
+
+Change the return expression in `{fixture.path}`.
+
+## Risks / Trade-offs
+
+Run the existing regression to check unaffected callers.
+"""),
+        "tasks": ("tasks.md", f"""## 1. Correct {fixture.symbol}
+
+- [ ] 1.1 Update the return expression.
+- [ ] 1.2 Run the existing regression.
+"""),
+    }
+
+
 def tokens(texts):
     return sum(len(ENCODING.encode_ordinary(text)) for text in texts)
 
@@ -105,8 +228,10 @@ class Replay:
         self.instructions = []
         self.output = []
         self.documents = []
+        self.commands = 0
 
     def run(self, *args, record=False, expected=0):
+        self.commands += 1
         result = subprocess.run(
             args, cwd=self.root, env=self.env, capture_output=True, text=True,
             timeout=45, stdin=subprocess.DEVNULL,
@@ -136,29 +261,37 @@ class Replay:
             raise RuntimeError(f"Expected one installed {name} skill, found {candidates}")
         self.instructions.append(candidates[0].read_text(encoding="utf-8"))
 
-    def result(self, base, elapsed_ns):
+    def result(self, fixture, base, started_at, first_command):
+        elapsed_ns = perf_counter_ns() - started_at
+        workflow_commands = self.commands - first_command
         assert self.run("git", "rev-parse", "HEAD").stdout.strip() == base
-        patch = self.run("git", "diff", "--numstat", "HEAD", "--", "seats.py").stdout.strip()
-        assert patch == "1\t1\tseats.py", patch
-        assert (self.root / "seats.py").read_text(encoding="utf-8") == FIXED
-        self.run("git", "diff", "--exit-code", "HEAD", "--", "regression.py")
+        patch = self.run("git", "diff", "--numstat", "HEAD").stdout.strip()
+        assert patch == f"1\t1\t{fixture.path}", patch
+        assert (self.root / fixture.path).read_text(encoding="utf-8") == fixture.fixed
+        untracked = self.run("git", "ls-files", "--others", "--exclude-standard", "-z").stdout
+        unexpected = [name for name in untracked.split("\0")
+                      if name and not name.startswith((".agents/", ".devflow/", "openspec/"))]
+        assert not unexpected, unexpected
         return {
             "instructions": tokens(self.instructions),
             "cli_stdout": tokens(self.output),
             "task_documents": tokens(self.documents),
             "scored_context": tokens(self.instructions + self.output + self.documents),
+            "workflow_commands": workflow_commands,
+            "authored_documents": len(self.documents),
             "regression": "failed before, passed after",
             "code_diff": "+1/-1",
+            "unexpected_source_files": len(unexpected),
             "elapsed_ns": elapsed_ns,
         }
 
-    def check_regression(self, expected):
+    def check_regression(self, fixture, expected):
         result = self.run("python3", "-B", "regression.py", expected=expected)
         if expected:
-            assert "an exact-capacity request should succeed" in result.stderr
+            assert fixture.failure in result.stderr
 
 
-def axiom_replay(replay, executable, base):
+def axiom_replay(replay, executable, fixture, base):
     def run(*args, **kwargs):
         return replay.run(executable, *args, record=True, **kwargs).stdout
 
@@ -166,33 +299,31 @@ def axiom_replay(replay, executable, base):
     replay.run(executable, "install", "codex")
     write(replay.root / ".git/info/exclude", "/.agents/\n")
     write(replay.root / ".devflow/config.toml", f"""[[checks]]
-name = "{REGRESSION}"
+name = "{fixture.check}"
 category = "functionality"
 argv = ["python3", "-B", "regression.py"]
 """)
-    started = perf_counter_ns()
+    started, first_command = perf_counter_ns(), replay.commands
     replay.skill("axiom")
     for stage in ("debug", "implement", "review", "verify"):
         replay.instructions.append(replay.run(executable, "guide", stage).stdout)
-    replay.check_regression(expected=1)
-    task = json.loads(run("fix", REQUEST, "--path", "seats.py"))["result"]["task"]
+    replay.check_regression(fixture, expected=1)
+    task = json.loads(run("fix", fixture.request, "--path", fixture.path))["result"]["task"]
     assert task["route"]["mode"] == "fast"
     task_id = task["id"]
-    run("context", "can_reserve", "--task", task_id)
-    run("specify", task_id, "--criterion", CRITERION, "--criterion-check", f"1={REGRESSION}",
-        "--root-cause", "The upper bound excludes equality.", "--root-cause-source", "seats.py:2")
-    write(replay.root / "seats.py", FIXED)
+    run("context", fixture.symbol, "--task", task_id)
+    run("specify", task_id, "--criterion", fixture.criterion, "--criterion-check", f"1={fixture.check}",
+        "--root-cause", fixture.cause, "--root-cause-source", f"{fixture.path}:2")
+    write(replay.root / fixture.path, fixture.fixed)
 
     review = json.loads(run("review", task_id))["result"]
+    check = f'{{kind = "check", name = "{fixture.check}"}}'
+    source = f'{{kind = "source", location = "{fixture.path}:2"}}'
     reviewed = {
-        "functionality": ("Existing test covers below, equal, above, and zero capacity.",
-                          f'{{kind = "check", name = "{REGRESSION}"}}'),
-        "edge_cases": ("Exact capacity is the changed boundary; zero and overflow are covered.",
-                       f'{{kind = "check", name = "{REGRESSION}"}}'),
-        "error_handling": ("The predicate keeps its boolean return contract.",
-                           '{kind = "source", location = "seats.py:2"}'),
-        "maintainability": ("The patch changes only the comparison.",
-                            '{kind = "source", location = "seats.py:2"}'),
+        "functionality": ("Existing regression checks expected behavior.", check),
+        "edge_cases": (fixture.criterion, check),
+        "error_handling": ("The existing return type remains unchanged.", source),
+        "maintainability": ("The patch changes one return expression.", source),
     }
     report = []
     for aspect in review["required_review_aspects"]:
@@ -200,7 +331,7 @@ argv = ["python3", "-B", "regression.py"]
             note, evidence = reviewed[aspect]
             report.append(f'[aspects.{aspect}]\noutcome = "checked"\nnote = "{note}"\nevidence = [{evidence}]\n')
         else:
-            report.append(f'[aspects.{aspect}]\noutcome = "not_applicable"\nnote = "The patch only changes an integer comparison in a pure predicate."\n')
+            report.append(f'[aspects.{aspect}]\noutcome = "not_applicable"\nnote = "The change is confined to a pure return expression with no other affected surface."\n')
     report = "\n".join(report)
     replay.documents.append(report)
     write(replay.root / ".devflow/review.toml", report)
@@ -210,40 +341,40 @@ argv = ["python3", "-B", "regression.py"]
     verified = json.loads(run("verify", task_id, "--approve-config", pending["config_digest"]))
     assert verified["result"]["delivery_ready"] is True
     assert json.loads(run("complete", task_id))["result"]["stage"] == "complete"
-    replay.check_regression(expected=0)
-    return replay.result(base, perf_counter_ns() - started)
+    replay.check_regression(fixture, expected=0)
+    return replay.result(fixture, base, started, first_command)
 
 
-def openspec_replay(replay, executable, base):
+def openspec_replay(replay, executable, fixture, base):
     def run(*args):
         return replay.run(executable, *args, record=True).stdout
 
     setup = replay.run(executable, "init", "--scope", "project", "--profile", "core", "--tools", "codex")
-    started = perf_counter_ns()
+    started, first_command = perf_counter_ns(), replay.commands
     try:
         for name in ("openspec-propose", "openspec-apply-change", "openspec-archive-change"):
             replay.skill(name)
     except RuntimeError as error:
         installed = [str(path.relative_to(replay.root)) for path in replay.root.rglob("SKILL.md")]
         raise RuntimeError(f"{error}; installed: {installed}\n{setup.stdout}\n{setup.stderr}") from None
-    replay.check_regression(expected=1)
-    run("new", "change", CHANGE)
-    run("status", "--change", CHANGE, "--json")
-    directory = replay.root / "openspec" / "changes" / CHANGE
-    for artifact, (name, text) in ARTIFACTS.items():
-        run("instructions", artifact, "--change", CHANGE, "--json")
+    replay.check_regression(fixture, expected=1)
+    run("new", "change", fixture.change)
+    run("status", "--change", fixture.change, "--json")
+    directory = replay.root / "openspec" / "changes" / fixture.change
+    for artifact, (name, text) in artifacts(fixture).items():
+        run("instructions", artifact, "--change", fixture.change, "--json")
         write(directory / name, text)
         replay.documents.append(text)
-    run("instructions", "apply", "--change", CHANGE, "--json")
-    write(replay.root / "seats.py", FIXED)
-    replay.check_regression(expected=0)
+    run("instructions", "apply", "--change", fixture.change, "--json")
+    write(replay.root / fixture.path, fixture.fixed)
+    replay.check_regression(fixture, expected=0)
     task_path = directory / "tasks.md"
     write(task_path, task_path.read_text(encoding="utf-8").replace("[ ]", "[x]"))
-    run("validate", CHANGE, "--strict")
-    run("instructions", "archive", "--change", CHANGE, "--json")
-    run("archive", CHANGE, "--yes")
-    assert list((replay.root / "openspec/changes/archive").glob(f"*-{CHANGE}"))
-    return replay.result(base, perf_counter_ns() - started)
+    run("validate", fixture.change, "--strict")
+    run("instructions", "archive", "--change", fixture.change, "--json")
+    run("archive", fixture.change, "--yes")
+    assert list((replay.root / "openspec/changes/archive").glob(f"*-{fixture.change}"))
+    return replay.result(fixture, base, started, first_command)
 
 
 def main():
@@ -259,50 +390,62 @@ def main():
             "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
             "NO_COLOR": "1", "OPENSPEC_TELEMETRY": "0",
         }
-        fixture = workspace / "fixture"
-        fixture.mkdir()
-        common = Replay(fixture, workspace, env)
-        common.run("git", "init", "-b", "main")
-        write(fixture / "seats.py", SOURCE)
-        write(fixture / "regression.py", TEST)
-        common.run("git", "add", ".")
-        common.run("git", "-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
-                   "commit", "-m", "Seed the exact-capacity fixture")
-        base = common.run("git", "rev-parse", "HEAD").stdout.strip()
         tools = {
             "axiom": (axiom_replay, str(args.axiom.resolve())),
             "openspec": (openspec_replay, str(args.openspec.resolve())),
         }
-        version = common.run(tools["openspec"][1], "--version").stdout.strip()
+        version = Replay(workspace, workspace, env).run(tools["openspec"][1], "--version").stdout.strip()
         assert version == "2.3.0", version
-        results = {name: [] for name in tools}
-        for round_number in range(ROUNDS):
-            names = list(tools)
-            if round_number % 2:
-                names.reverse()
-            for name in names:
-                replay = Replay(workspace / f"{name}-{round_number + 1}", workspace, env)
-                common.run("git", "clone", "--quiet", str(fixture), str(replay.root))
-                workflow, executable = tools[name]
-                results[name].append(workflow(replay, executable, base))
-
-        summary = {
+        cases = [run_case(workspace, env, tools, fixture) for fixture in FIXTURES]
+        print(json.dumps({
             "tokenizer": "o200k_base",
             "openspec_version": version,
-            "fixture_revision": base,
             "rounds": ROUNDS,
+            "cases": cases,
+        }, sort_keys=True))
+
+
+def run_case(workspace, env, tools, fixture):
+    case_dir = workspace / fixture.name
+    seed = case_dir / "fixture"
+    seed.mkdir(parents=True)
+    common = Replay(seed, case_dir, env)
+    common.run("git", "init", "-b", "main")
+    write(seed / fixture.path, fixture.source)
+    write(seed / "regression.py", fixture.test)
+    common.run("git", "add", ".")
+    common.run("git", "-c", "user.name=Benchmark", "-c", "user.email=benchmark@example.invalid",
+               "commit", "-m", f"Seed the {fixture.name} fixture")
+    base = common.run("git", "rev-parse", "HEAD").stdout.strip()
+    results = {name: [] for name in tools}
+    for round_number in range(ROUNDS):
+        names = list(tools)
+        if round_number % 2:
+            names.reverse()
+        for name in names:
+            replay = Replay(case_dir / f"{name}-{round_number + 1}", case_dir, env)
+            common.run("git", "clone", "--quiet", str(seed), str(replay.root))
+            workflow, executable = tools[name]
+            results[name].append(workflow(replay, executable, fixture, base))
+
+    summary = {
+        "case": fixture.name,
+        "fixture_revision": base,
+        "assertions": sum(isinstance(node, ast.Assert) for node in ast.walk(ast.parse(fixture.test))),
+        "purpose": fixture.request,
+    }
+    for name, runs in results.items():
+        elapsed = [run.pop("elapsed_ns") / 1_000_000 for run in runs]
+        assert all(run == runs[0] for run in runs), f"{fixture.name} {name} metrics differed across replays"
+        summary[name] = {
+            **runs[0],
+            "median_ms": round(median(elapsed), 1),
+            "min_ms": round(min(elapsed), 1),
+            "max_ms": round(max(elapsed), 1),
+            "sample_ms": [round(sample, 1) for sample in elapsed],
+            "verified_runs": len(runs),
         }
-        for name, runs in results.items():
-            elapsed = [run.pop("elapsed_ns") / 1_000_000 for run in runs]
-            assert all(run == runs[0] for run in runs), f"{name} context metrics differed across replays"
-            summary[name] = {
-                **runs[0],
-                "median_ms": round(median(elapsed), 1),
-                "min_ms": round(min(elapsed), 1),
-                "max_ms": round(max(elapsed), 1),
-                "sample_ms": [round(sample, 1) for sample in elapsed],
-            }
-        print(json.dumps(summary, sort_keys=True))
+    return summary
 
 
 

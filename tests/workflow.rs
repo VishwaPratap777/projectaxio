@@ -276,3 +276,17 @@ fn a_failed_check_keeps_its_observed_exit_status() {
     assert_eq!(check["status"], "failed");
     assert!(check["exit_code"].as_i64().unwrap() != 0);
 }
+
+#[test]
+fn changed_configuration_requires_a_new_approval_digest() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    let result = repo.run(&["verify", id, "--approve-config", digest]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("does not match current configuration"));
+}

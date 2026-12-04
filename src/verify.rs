@@ -43,6 +43,14 @@ pub struct Evidence {
 }
 
 impl Evidence {
+    pub fn acceptance_verified(&self, task: &Task) -> bool {
+        self.passed() && !task.criteria.is_empty() && (1..=task.criteria.len()).all(|index| {
+            task.criterion_checks.get(&index).is_some_and(|name| {
+                self.checks.iter().any(|check| &check.name == name && matches!(check.status, Status::Passed))
+            })
+        })
+    }
+
     pub fn passed(&self) -> bool {
         !self.checks.is_empty() && self.checks.iter().all(|check| matches!(check.status, Status::Passed))
     }

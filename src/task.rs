@@ -1,7 +1,7 @@
 use crate::{policy::{self, Kind, Mode, Route}, project::{atomic_write, digest, ensure_real_path, Project}};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::fs::{self, File, OpenOptions};
+use std::{collections::BTreeMap, fs::{self, File, OpenOptions}};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Task {
@@ -14,6 +14,8 @@ pub struct Task {
     pub criteria: Vec<String>,
     pub plan: Option<String>,
     pub root_cause: Option<String>,
+    #[serde(default)]
+    pub criterion_checks: BTreeMap<usize, String>,
     pub route: Route,
 }
 
@@ -30,7 +32,7 @@ impl Task {
         let id = temporary.path().file_name().context("missing task id")?.to_string_lossy().into_owned();
         let task = Self {
             version: 1, id, kind, route: policy::route(kind, &summary, &scope, mode), summary,
-            base_revision: project.head()?, scope, criteria, plan, root_cause: None,
+            base_revision: project.head()?, scope, criteria, plan, root_cause: None, criterion_checks: BTreeMap::new(),
         };
         task.save(project)?;
         temporary.keep();

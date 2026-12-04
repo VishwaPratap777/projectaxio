@@ -44,6 +44,9 @@ enum Action {
         plan: Option<String>,
         #[arg(long)]
         root_cause: Option<String>,
+        /// Map a one-based acceptance criterion to a configured check with N=check-name.
+        #[arg(long = "criterion-check")]
+        criterion_checks: Vec<String>,
     },
     /// Recover the current state of a task.
     Resume { id: String },
@@ -120,7 +123,7 @@ pub fn run() -> Result<ExitCode> {
         Action::Build(args) => open(&project, Kind::Feature, args)?,
         Action::Fix(args) => open(&project, Kind::Bug, args)?,
         Action::Plan(args) => open(&project, Kind::Plan, args)?,
-        Action::Specify { id, path, criterion, plan, root_cause } => {
+        Action::Specify { id, path, criterion, plan, root_cause, criterion_checks } => {
             validate_paths(&path)?;
             validate_text(&criterion)?;
             validate_text(&root_cause.iter().cloned().collect::<Vec<_>>())?;
@@ -132,12 +135,24 @@ pub fn run() -> Result<ExitCode> {
             }
             if !criterion.is_empty() {
                 task.criteria = criterion;
+                task.criterion_checks.clear();
             }
             if plan.is_some() {
                 task.plan = plan;
             }
             if root_cause.is_some() {
                 task.root_cause = root_cause;
+            }
+            if !criterion_checks.is_empty() {
+                let (config, _) = project.config()?;
+                for mapping in criterion_checks {
+                    let (number, check) = mapping.split_once('=')
+                        .ok_or_else(|| anyhow::anyhow!("criterion check must have format N=check-name"))?;
+                    let index: usize = number.parse()?;
+                    ensure!((1..=task.criteria.len()).contains(&index), "criterion does not exist: {index}");
+                    ensure!(config.checks.iter().any(|entry| entry.name == check), "unknown check: {check}");
+                    task.criterion_checks.insert(index, check.into());
+                }
             }
             task.save(&project)?;
             described_task(task)
@@ -150,10 +165,10 @@ pub fn run() -> Result<ExitCode> {
             if let Some(approved) = approve_config {
                 let evidence = verify::run(&project, &task, &approved)?;
                 success = evidence.passed();
-                json!({ "checks_passed": success, "evidence": evidence })
+                json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
             } else if let Some(evidence) = verify::inspect(&project, &task)? {
                 success = evidence.passed();
-                json!({ "checks_passed": success, "evidence": evidence })
+                json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
             } else {
                 let (_, config_digest) = project.config()?;
                 success = false;

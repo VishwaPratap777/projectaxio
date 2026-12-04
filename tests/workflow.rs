@@ -160,3 +160,15 @@ fn full_text_search_finds_a_literal_phrase_in_a_non_ast_language() {
     let result = repo.ok(&["index", "--search", "distinct axiom"]);
     assert_eq!(result["matches"][0], "search.py");
 }
+
+#[test]
+fn project_notes_reference_a_revision_and_flag_changed_source() {
+    let repo = Repo::new();
+    let saved = repo.ok(&["remember", "convention", "Fixture has a README", "README.md"]);
+    assert_eq!(saved["note"]["source"], "README.md");
+    assert_eq!(saved["note"]["revision"].as_str().unwrap().len(), 40);
+    assert_eq!(repo.ok(&["memory", "fixture"])["notes"][0]["stale"], false);
+    repo.write("README.md", "a new convention\n");
+    assert_eq!(repo.ok(&["memory", "fixture"])["notes"][0]["stale"], true);
+    assert!(!repo.run(&["remember", "convention", "Uncommitted entry", "README.md"]).status.success());
+}

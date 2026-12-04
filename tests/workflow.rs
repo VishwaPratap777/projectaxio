@@ -259,3 +259,20 @@ fn a_missing_check_is_observed_as_unavailable_and_cannot_complete_the_task() {
     assert_eq!(parse(&result)["evidence"]["checks"][0]["status"], "unavailable");
     assert!(!repo.run(&["complete", id]).status.success());
 }
+
+#[test]
+fn a_failed_check_keeps_its_observed_exit_status() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'fails'\nargv = ['git', 'help', 'axiom-command-does-not-exist']\n");
+    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    let result = repo.run(&["verify", id, "--approve-config", digest]);
+    assert!(!result.status.success());
+    let receipt = parse(&result);
+    let check = &receipt["evidence"]["checks"][0];
+    assert_eq!(check["status"], "failed");
+    assert!(check["exit_code"].as_i64().unwrap() != 0);
+}

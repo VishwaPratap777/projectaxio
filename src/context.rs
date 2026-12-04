@@ -15,11 +15,16 @@ pub struct Match {
 pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match>> {
     ensure!(!query.trim().is_empty(), "search query is empty");
     ensure!((1..=20_000).contains(&budget), "byte budget must be between 1 and 20000");
+    let excluded = if project.state.join("config.toml").exists() {
+        project.config()?.0.context_exclude
+    } else {
+        Vec::new()
+    };
     let query = query.to_lowercase();
     let mut matches = Vec::new();
     let mut remaining = budget;
     for path in project.files()? {
-        if sensitive(&path) {
+        if sensitive(&path) || excluded.iter().any(|prefix| path.starts_with(prefix)) {
             continue;
         }
         let absolute = project.root.join(&path);

@@ -11,6 +11,8 @@ pub const CONFIG_TEMPLATE: &str = "# Verification commands are configured locall
 pub struct Config {
     #[serde(default)]
     pub checks: Vec<Check>,
+    #[serde(default)]
+    pub context_exclude: Vec<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]

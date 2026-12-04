@@ -210,7 +210,7 @@ def openspec_replay(replay, executable, base):
     def run(*args):
         return replay.run(executable, *args, record=True).stdout
 
-    setup = replay.run(executable, "init", "--tools", "codex")
+    setup = replay.run(executable, "init", "--scope", "project", "--profile", "core", "--tools", "codex")
     try:
         for name in ("openspec-propose", "openspec-apply-change", "openspec-archive-change"):
             replay.skill(name)

@@ -120,6 +120,7 @@ pub fn run() -> Result<ExitCode> {
             validate_paths(&path)?;
             validate_text(&criterion)?;
             validate_text(&root_cause.iter().cloned().collect::<Vec<_>>())?;
+            let _lock = Task::lock(&project, &id)?;
             let mut task = Task::load(&project, &id)?;
             if !path.is_empty() {
                 task.scope = path;
@@ -140,6 +141,7 @@ pub fn run() -> Result<ExitCode> {
         Action::Resume { id } => described_task(Task::load(&project, &id)?),
         Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
         Action::Verify { id, approve_config } => {
+            let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
             if let Some(approved) = approve_config {
                 let evidence = verify::run(&project, &task, &approved)?;

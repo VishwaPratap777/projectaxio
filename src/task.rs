@@ -1,7 +1,7 @@
 use crate::{policy::{self, Kind, Mode, Route}, project::{atomic_write, digest, ensure_real_path, Project}};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::fs;
+use std::fs::{self, File, OpenOptions};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Task {
@@ -37,9 +37,23 @@ impl Task {
         Ok(task)
     }
 
-    pub fn load(project: &Project, id: &str) -> Result<Self> {
+    fn validate_id(id: &str) -> Result<()> {
         ensure!(id.starts_with("task-") && id.len() > 5 &&
             id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'), "invalid task ID");
+        Ok(())
+    }
+
+    pub fn lock(project: &Project, id: &str) -> Result<File> {
+        Self::validate_id(id)?;
+        let path = project.state.join("tasks").join(id).join("task.lock");
+        ensure_real_path(&path)?;
+        let lock = OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
+        lock.try_lock().map_err(|error| anyhow::anyhow!("could not lock task {id}: {error}"))?;
+        Ok(lock)
+    }
+
+    pub fn load(project: &Project, id: &str) -> Result<Self> {
+        Self::validate_id(id)?;
         let path = project.state.join("tasks").join(id).join("task.json");
         ensure_real_path(&path)?;
         let task: Self = serde_json::from_slice(&fs::read(&path).with_context(|| format!("read task {id}"))?)?;

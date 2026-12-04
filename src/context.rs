@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use serde::Serialize;
 use std::{fs, io::Read, path::PathBuf};
 
-const MAX_FILE_BYTES: u64 = 256 * 1024;
+pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 
 #[derive(Serialize)]
 pub struct Match {
@@ -15,32 +15,11 @@ pub struct Match {
 pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match>> {
     ensure!(!query.trim().is_empty(), "search query is empty");
     ensure!((1..=20_000).contains(&budget), "byte budget must be between 1 and 20000");
-    let excluded = if project.state.join("config.toml").exists() {
-        project.config()?.0.context_exclude
-    } else {
-        Vec::new()
-    };
     let query = query.to_lowercase();
     let mut matches = Vec::new();
     let mut remaining = budget;
-    for path in project.files()? {
-        if sensitive(&path) || excluded.iter().any(|prefix| path.starts_with(prefix)) {
-            continue;
-        }
-        let absolute = project.root.join(&path);
-        if ensure_real_path(&absolute).is_err() || !absolute.is_file() {
-            continue;
-        }
-        let file = fs::File::open(absolute)?;
-        if file.metadata()?.len() > MAX_FILE_BYTES {
-            continue;
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE_BYTES || bytes.contains(&0) {
-            continue;
-        }
-        let Ok(content) = String::from_utf8(bytes) else {
+    for path in files(project)? {
+        let Some(content) = source(project, &path)? else {
             continue;
         };
         for (index, text) in content.lines().enumerate() {
@@ -57,6 +36,40 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
         }
     }
     Ok(matches)
+}
+
+pub fn files(project: &Project) -> Result<Vec<PathBuf>> {
+    let excluded = if project.state.join("config.toml").exists() {
+        project.config()?.0.context_exclude
+    } else {
+        Vec::new()
+    };
+    Ok(project.files()?.into_iter()
+        .filter(|path| !sensitive(path) && !excluded.iter().any(|prefix| path.starts_with(prefix)))
+        .collect())
+}
+
+pub fn source(project: &Project, path: &std::path::Path) -> Result<Option<String>> {
+    ensure!(path.is_relative() && path.components().all(|component| {
+        matches!(component, std::path::Component::Normal(_))
+    }), "source path must resolve inside the repository");
+    if sensitive(path) {
+        return Ok(None);
+    }
+    let absolute = project.root.join(path);
+    if ensure_real_path(&absolute).is_err() || !absolute.is_file() {
+        return Ok(None);
+    }
+    let file = fs::File::open(absolute)?;
+    if file.metadata()?.len() > MAX_FILE_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES || bytes.contains(&0) {
+        return Ok(None);
+    }
+    Ok(String::from_utf8(bytes).ok())
 }
 
 fn sensitive(path: &std::path::Path) -> bool {

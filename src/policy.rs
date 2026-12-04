@@ -1,3 +1,4 @@
+use crate::project::CheckCategory;
 use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,8 @@ pub enum Kind {
 pub struct Route {
     pub mode: Mode,
     pub reasons: Vec<String>,
+    #[serde(default)]
+    pub required_checks: Vec<CheckCategory>,
 }
 
 pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode>) -> Route {
@@ -28,6 +31,7 @@ pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode
         Kind::Bug => Mode::Fast,
         Kind::Feature | Kind::Plan => Mode::Standard,
     };
+    let mut required_checks = Vec::new();
     let mut reasons = vec![format!("Default for {kind:?}")];
     let summary = summary.to_ascii_lowercase();
     for (label, signals) in [
@@ -58,7 +62,25 @@ pub fn route(kind: Kind, summary: &str, paths: &[String], requested: Option<Mode
             reasons.push(format!("Requested {requested:?} workflow"));
         }
     }
-    Route { mode, reasons }
+    let database_path = paths.iter().any(|path| {
+        path.to_ascii_lowercase().split('/').any(|part| matches!(part, "migrations" | "schema.sql"))
+    });
+    let security_path = paths.iter().any(|path| {
+        path.to_ascii_lowercase().split('/').any(|part| matches!(part, "auth" | "permissions" | "security"))
+    });
+    if database_path || reasons.iter().any(|reason| reason == "Request indicates database risk") {
+        required_checks.extend([CheckCategory::Migration, CheckCategory::Rollback]);
+    }
+    if security_path || reasons.iter().any(|reason| reason == "Request indicates security risk") {
+        required_checks.push(CheckCategory::Security);
+    }
+    if ["api change", "api contract", "breaking change"].iter().any(|signal| summary.contains(signal)) ||
+        paths.iter().any(|path| path.ends_with("openapi.yaml") || path.ends_with("openapi.json")) {
+        mode = mode.max(Mode::Standard);
+        required_checks.push(CheckCategory::ApiCompatibility);
+        reasons.push("API contract requires compatibility checks".into());
+    }
+    Route { mode, reasons, required_checks }
 }
 
 #[cfg(test)]

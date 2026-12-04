@@ -1,10 +1,11 @@
 """Replay three one-line fixes and measure workflow context, speed, and verification.
 
-Run with isolated tool configuration, OpenSpec 2.3.0, and a built Axiom binary.
+Run with a built Axiom binary, OpenSpec 2.3.0, and Superpowers v7.0.2 skills.
 """
 import argparse
 import ast
 from dataclasses import dataclass
+from itertools import permutations
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ from time import perf_counter_ns
 import tiktoken
 
 ENCODING = tiktoken.get_encoding("o200k_base")
-ROUNDS = 10
+ROUNDS = 12
 CAPACITY_SOURCE = "def can_reserve(requested, remaining):\n    return 0 < requested < remaining\n"
 CAPACITY_TEST = """from seats import can_reserve
 
@@ -377,10 +378,35 @@ def openspec_replay(replay, executable, fixture, base):
     return replay.result(fixture, base, started, first_command)
 
 
+def superpowers_replay(replay, skills, fixture, base):
+    def load(selection):
+        replay.instructions.append((skills / selection).read_text(encoding="utf-8"))
+
+    started, first_command = perf_counter_ns(), replay.commands
+    load("using-superpowers/SKILL.md")
+    load("using-superpowers/references/codex-tools.md")
+    load("systematic-debugging/SKILL.md")
+    replay.run("git", "log", "-1", "--oneline", "--", fixture.path, record=True)
+    source = replay.run("git", "show", f"HEAD:{fixture.path}", record=True)
+    assert source.stdout == fixture.source
+    replay.run("git", "show", "HEAD:regression.py", record=True)
+
+    load("test-driven-development/SKILL.md")
+    replay.check_regression(fixture, expected=1)
+    write(replay.root / fixture.path, fixture.fixed)
+    replay.check_regression(fixture, expected=0)
+
+    load("verification-before-completion/SKILL.md")
+    replay.run("git", "diff", "--check", record=True)
+    replay.check_regression(fixture, expected=0)
+    return replay.result(fixture, base, started, first_command)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--axiom", required=True, type=Path)
     parser.add_argument("--openspec", required=True, type=Path)
+    parser.add_argument("--superpowers", required=True, type=Path, help="Superpowers checkout at tag v7.0.2")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="axiom-tiny-fix-") as temp:
         workspace = Path(temp).resolve()
@@ -390,16 +416,25 @@ def main():
             "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z",
             "NO_COLOR": "1", "OPENSPEC_TELEMETRY": "0",
         }
+        common = Replay(workspace, workspace, env)
+        superpowers = args.superpowers.resolve()
+        superpowers_tag = "v7.0.2"
+        superpowers_head = common.run("git", "-C", str(superpowers), "rev-parse", "HEAD").stdout.strip()
+        pinned = common.run("git", "-C", str(superpowers), "rev-parse", f"{superpowers_tag}^{{commit}}").stdout.strip()
+        assert superpowers_head == pinned, superpowers_head
         tools = {
             "axiom": (axiom_replay, str(args.axiom.resolve())),
             "openspec": (openspec_replay, str(args.openspec.resolve())),
+            "superpowers": (superpowers_replay, superpowers / "skills"),
         }
-        version = Replay(workspace, workspace, env).run(tools["openspec"][1], "--version").stdout.strip()
+        version = common.run(tools["openspec"][1], "--version").stdout.strip()
         assert version == "2.3.0", version
         cases = [run_case(workspace, env, tools, fixture) for fixture in FIXTURES]
         print(json.dumps({
             "tokenizer": "o200k_base",
             "openspec_version": version,
+            "superpowers_version": superpowers_tag,
+            "superpowers_revision": superpowers_head,
             "rounds": ROUNDS,
             "cases": cases,
         }, sort_keys=True))
@@ -418,11 +453,9 @@ def run_case(workspace, env, tools, fixture):
                "commit", "-m", f"Seed the {fixture.name} fixture")
     base = common.run("git", "rev-parse", "HEAD").stdout.strip()
     results = {name: [] for name in tools}
+    orders = list(permutations(tools))
     for round_number in range(ROUNDS):
-        names = list(tools)
-        if round_number % 2:
-            names.reverse()
-        for name in names:
+        for name in orders[round_number % len(orders)]:
             replay = Replay(case_dir / f"{name}-{round_number + 1}", case_dir, env)
             common.run("git", "clone", "--quiet", str(seed), str(replay.root))
             workflow, executable = tools[name]
@@ -446,7 +479,6 @@ def run_case(workspace, env, tools, fixture):
             "verified_runs": len(runs),
         }
     return summary
-
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 use crate::{
     approval, context,
+    index::Index,
     integrations::{self, Host},
     policy::{self, Kind, Mode},
     project::Project,
@@ -58,6 +59,13 @@ enum Action {
         #[arg(long, default_value_t = 4000)]
         budget: usize,
     },
+    /// Refresh the local source index and optionally query full-text search.
+    Index {
+        #[arg(long)]
+        search: Option<String>,
+    },
+    /// Find definitions for a Rust or TypeScript symbol.
+    Symbol { name: String },
     /// List configured commands for human review or read/run checks for a task.
     Verify {
         id: String,
@@ -179,6 +187,17 @@ pub fn run() -> Result<ExitCode> {
         }
         Action::Resume { id } => described_task(&project, Task::load(&project, &id)?)?,
         Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
+        Action::Index { search } => {
+            let mut index = Index::open(&project)?;
+            let refresh = index.refresh(&project)?;
+            let matches = search.as_deref().map(|phrase| index.search(phrase)).transpose()?;
+            json!({ "refresh": refresh, "matches": matches })
+        }
+        Action::Symbol { name } => {
+            let mut index = Index::open(&project)?;
+            index.refresh(&project)?;
+            json!({ "definitions": index.symbols(&name)? })
+        }
         Action::Verify { id, approve_config } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;

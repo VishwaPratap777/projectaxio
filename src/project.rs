@@ -31,15 +31,14 @@ impl Project {
         anyhow::ensure!(output.status.success(), "run Axiom inside a Git worktree");
         let root = PathBuf::from(String::from_utf8(output.stdout)?.trim_end());
         let state = root.join(".devflow");
-        if state.exists() {
-            ensure_real_path(&state)?;
-        }
+        ensure_real_path(&state)?;
         Ok(Self { root, state })
     }
 
     pub fn init(&self) -> Result<()> {
         fs::create_dir_all(&self.state)?;
         write_new(&self.state.join("config.toml"), CONFIG_TEMPLATE.as_bytes())?;
+        write_new(&self.state.join(".gitignore"), b"/tasks/\n/evidence/\n/checkpoints/\n/index/\n")?;
         Ok(())
     }
 

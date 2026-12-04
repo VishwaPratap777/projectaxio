@@ -50,7 +50,7 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
             let item = Match { path: path.clone(), line: index + 1, text: text.chars().take(300).collect() };
             let size = serde_json::to_vec(&item)?.len() + 1;
             if size > remaining {
-                return Ok(matches);
+                continue;
             }
             remaining -= size;
             matches.push(item);

@@ -308,3 +308,18 @@ fn verification_detects_an_unexpected_change_outside_task_scope() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("unrelated.txt"));
     assert_eq!(repo.ok(&["review", id])["changed_paths"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn an_openapi_change_requires_an_api_compatibility_check() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Add an optional field", "--path", "api/openapi.yaml", "--criterion",
+        "Contract remains compatible", "--plan", "Run a comparison"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    let result = repo.run(&["verify", id, "--approve-config", digest]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("ApiCompatibility gate"));
+}

@@ -4,6 +4,22 @@ Axiom is a local engineering framework for Codex and Claude Code. It adapts the 
 
 This repository contains the first workflow slice. See [the implementation plan](plan.md) for later milestones.
 
+## Tiny-fix benchmark
+
+Both workflows changed one comparison from `<` to `<=` so a customer can reserve exactly the number of seats available. They started from the same Git commit, changed the same line, and passed the same regression after it failed on the original code.
+
+| Workflow or measurement | Axiom Fast | OpenSpec 2.3.0 Core |
+| --- | ---: | ---: |
+| Path replayed | Diagnose → fix → review → verify → complete | Propose → apply → validate → archive |
+| Selected skill and guide tokens | 913 | 10,849 |
+| Recorded CLI output tokens | 1,362 | 6,141 |
+| Task document tokens | 435 | 214 |
+| **Total measured workflow-context tokens** | **2,710** | **17,204** |
+| Provider-reported input, output, and cache tokens | Unavailable | Unavailable |
+| Code diff and regression | +1/−1, passed | +1/−1, passed |
+
+Axiom used **84.2% fewer workflow-context tokens in this replay**. The scripted benchmark uses `o200k_base` and counts selected instructions, normalized CLI output, and each authored task document once. It excludes installation output, the shared user prompt, tool-call wrappers, and live-model usage. Live model calls were unavailable in this environment, so these results do not measure total session tokens or cost. Two independent replays produced identical results. [Benchmark source](benchmarks/tiny_fix.py) · [Verified CI run](https://github.com/shashwatraajsingh/Axiom/actions/runs/47316395042) · [OpenSpec Core workflow](https://github.com/Fission-AI/OpenSpec/blob/v2.3.0/docs-lab/reference/cli.md#openspec-init)
+
 ## Try the current workflow
 
 Build with Rust and install the binary on your PATH using `cargo install --path .`. In a Git project with an initial commit, run:

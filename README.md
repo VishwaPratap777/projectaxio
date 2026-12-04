@@ -10,18 +10,6 @@ Both workflows changed one comparison from `<` to `<=` so a customer can reserve
 
 ![Tiny-fix benchmark comparing Axiom Fast at 2,710 context tokens and 222.5 ms with OpenSpec Core at 17,204 context tokens and 2,145.1 ms](assets/axiom-benchmark.webp)
 
-| Workflow or measurement | Axiom Fast | OpenSpec 2.3.0 Core |
-| --- | ---: | ---: |
-| Path replayed | Diagnose → fix → review → verify → complete | Propose → apply → validate → archive |
-| Selected skill and guide tokens | 913 | 10,849 |
-| Recorded CLI output tokens | 1,362 | 6,141 |
-| Task document tokens | 435 | 214 |
-| **Total measured workflow-context tokens** | **2,710** | **17,204** |
-| **Median local runtime (10 runs each)** | **222.5 ms** | **2,145.1 ms** |
-| Observed runtime range | 217.9–271.2 ms | 2,128.3–2,177.1 ms |
-| Provider-reported input, output, and cache tokens | Unavailable | Unavailable |
-| Code diff and regression | +1/−1, passed | +1/−1, passed |
-
 Axiom used **84.2% fewer workflow-context tokens**, and OpenSpec took **9.6× as long** at the median in this local replay. The benchmark alternated execution order across 10 fresh runs per tool on the same Ubuntu runner with an Axiom debug build and the packaged OpenSpec CLI. Timing covers instruction loading through verified completion or archive, including the regression checks. It excludes setup, installation, and live model calls.
 
 The `o200k_base` counts cover selected instructions, normalized CLI output, and each authored task document once. Token counts matched across runs. Provider-reported tokens, model response time, and session costs remain unmeasured. [Benchmark source](benchmarks/tiny_fix.py) · [Verified CI run](https://github.com/shashwatraajsingh/Axiom/actions/runs/47318964518) · [OpenSpec Core workflow](https://github.com/Fission-AI/OpenSpec/blob/v2.3.0/docs-lab/reference/cli.md#openspec-init)

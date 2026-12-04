@@ -5,6 +5,7 @@ use crate::{
     memory::{self, Topic},
     policy::{self, Kind, Mode},
     project::Project,
+    spec,
     task::Task,
     verify,
 };
@@ -50,6 +51,8 @@ enum Action {
         #[arg(long = "criterion-check")]
         criterion_checks: Vec<String>,
     },
+    /// Export a Markdown specification from the current task.
+    Spec { id: String },
     /// Record the task digest explicitly approved by the human reviewer.
     ApproveRisk { id: String, reviewed_digest: String },
     /// Record a task checkpoint without changing repository files.
@@ -199,6 +202,11 @@ pub fn run() -> Result<ExitCode> {
             }
             task.save(&project)?;
             described_task(&project, task)?
+        }
+        Action::Spec { id } => {
+            let _lock = Task::lock(&project, &id)?;
+            let task = Task::load(&project, &id)?;
+            json!({ "spec": spec::export(&project, &task)? })
         }
         Action::ApproveRisk { id, reviewed_digest } => {
             let _lock = Task::lock(&project, &id)?;

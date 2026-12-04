@@ -9,6 +9,7 @@ mod integrations;
 mod memory;
 mod policy;
 mod project;
+mod spec;
 mod syntax;
 mod task;
 mod verify;

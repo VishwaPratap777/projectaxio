@@ -127,3 +127,13 @@ fn rust_definitions_and_calls_are_found_by_symbol_name() {
     assert_eq!(result["definitions"][0]["last_line"], 3);
     assert_eq!(result["syntactic_calls"][0]["line"], 5);
 }
+
+#[test]
+fn tsx_definitions_and_calls_are_found_by_symbol_name() {
+    let repo = Repo::new();
+    repo.write("Widget.tsx", "function Widget() {\n    return <div />;\n}\nexport const view = Widget();\n");
+    let result = repo.ok(&["symbol", "Widget"]);
+    assert_eq!(result["definitions"][0]["path"], "Widget.tsx");
+    assert_eq!(result["definitions"][0]["first_line"], 1);
+    assert_eq!(result["syntactic_calls"][0]["line"], 4);
+}

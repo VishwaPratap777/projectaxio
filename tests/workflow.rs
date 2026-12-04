@@ -323,3 +323,19 @@ fn an_openapi_change_requires_an_api_compatibility_check() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("ApiCompatibility gate"));
 }
+
+#[test]
+fn gitignored_private_state_is_not_an_unexpected_source_change() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    let task = repo.ok(&["plan", "Review fixture"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    repo.ok(&["checkpoint", id, "draft"]);
+    let output = std::process::Command::new("git").current_dir(repo.path())
+        .args(["ls-files", "--others", "--exclude-standard"]).output().unwrap();
+    assert!(output.status.success());
+    let untracked = String::from_utf8(output.stdout).unwrap();
+    assert!(untracked.contains(".devflow/config.toml"));
+    assert!(!untracked.contains(".devflow/tasks/"));
+    assert!(!untracked.contains(".devflow/checkpoints/"));
+}

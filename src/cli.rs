@@ -1,5 +1,6 @@
 use crate::{
     approval, checkpoint, context, delivery,
+    guides::Guide,
     index::Index,
     integrations::{self, Host},
     memory::{self, Topic},
@@ -30,6 +31,11 @@ enum Action {
     Install {
         #[arg(value_enum, default_value = "both")]
         host: Host,
+    },
+    /// Retrieve exactly one workflow guide on demand.
+    Guide {
+        #[arg(value_enum)]
+        stage: Guide,
     },
     /// Open a feature task.
     Build(OpenTask),
@@ -176,9 +182,14 @@ fn open(project: &Project, kind: Kind, args: OpenTask) -> Result<Value> {
 
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    if let Action::Guide { stage } = cli.command {
+        print!("{}", stage.content());
+        return Ok(ExitCode::SUCCESS);
+    }
     let project = Project::discover()?;
     let mut success = true;
     let payload = match cli.command {
+        Action::Guide { .. } => unreachable!("guide is handled before project discovery"),
         Action::Init => {
             project.init()?;
             json!({ "configuration": project.state.join("config.toml") })

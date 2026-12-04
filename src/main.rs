@@ -5,6 +5,7 @@ mod checkpoint;
 mod cli;
 mod context;
 mod delivery;
+mod guides;
 mod index;
 mod integrations;
 mod memory;

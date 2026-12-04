@@ -152,3 +152,11 @@ fn index_refresh_updates_renamed_content_and_removes_deleted_symbols() {
     assert_eq!(repo.ok(&["symbol", "before"])["definitions"].as_array().unwrap().len(), 0);
     assert_eq!(repo.ok(&["symbol", "after"])["definitions"][0]["path"], "next.ts");
 }
+
+#[test]
+fn full_text_search_finds_a_literal_phrase_in_a_non_ast_language() {
+    let repo = Repo::new();
+    repo.write("search.py", "def greeting():\n    return \"a distinct axiom example\"\n");
+    let result = repo.ok(&["index", "--search", "distinct axiom"]);
+    assert_eq!(result["matches"][0], "search.py");
+}

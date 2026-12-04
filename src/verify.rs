@@ -10,8 +10,8 @@ use std::{
     fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -20,6 +20,7 @@ pub enum Status {
     Passed,
     Failed,
     Unavailable,
+    TimedOut,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -198,10 +199,9 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .spawn();
         let (status, exit_code) = match result {
-            Ok(status) if status.success() => (Status::Passed, status.code()),
-            Ok(status) => (Status::Failed, status.code()),
+            Ok(child) => wait_for_check(child, Duration::from_secs(check.timeout_seconds)),
             Err(_) => (Status::Unavailable, None),
         };
         checks.push(CheckResult {
@@ -221,6 +221,26 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     };
     atomic_write(&path, &serde_json::to_vec_pretty(&evidence)?)?;
     Ok(evidence)
+}
+
+fn wait_for_check(mut child: Child, timeout: Duration) -> (Status, Option<i32>) {
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(exit)) if exit.success() => return (Status::Passed, exit.code()),
+            Ok(Some(exit)) => return (Status::Failed, exit.code()),
+            Ok(None) if started.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            _ => {
+                let status = if started.elapsed() >= timeout { Status::TimedOut } else { Status::Unavailable };
+                let _ = child.kill();
+                let _ = child.wait();
+                return (status, None);
+            }
+        }
+    }
 }
 
 fn epoch() -> Result<u64> {

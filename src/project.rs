@@ -20,6 +20,12 @@ pub struct Config {
 pub struct Check {
     pub name: String,
     pub argv: Vec<String>,
+    #[serde(default = "default_timeout_seconds")]
+    pub timeout_seconds: u64,
+}
+
+fn default_timeout_seconds() -> u64 {
+    120
 }
 
 pub struct Project {
@@ -54,6 +60,7 @@ impl Project {
         for check in &config.checks {
             anyhow::ensure!(!check.name.trim().is_empty(), "check name is empty");
             anyhow::ensure!(names.insert(&check.name), "duplicate check name: {}", check.name);
+            anyhow::ensure!((1..=3600).contains(&check.timeout_seconds), "check timeout must be between 1 and 3600 seconds");
             anyhow::ensure!(
                 check.argv.first().is_some_and(|program| !program.trim().is_empty()),
                 "check {} has no executable", check.name

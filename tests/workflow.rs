@@ -199,3 +199,13 @@ fn text_context_deduplicates_content_and_stays_within_its_payload_budget() {
     let empty = repo.ok(&["context", "fixture", "--budget", "2"]);
     assert_eq!(empty["payload_bytes"], 2);
 }
+
+#[test]
+fn symbol_context_includes_its_definition_and_omits_unrelated_symbols() {
+    let repo = Repo::new();
+    repo.write("code.ts", "function choose() { return 1; }\nfunction unrelated() { return 2; }\n");
+    let result = repo.ok(&["symbol", "choose"]);
+    let excerpt = result["definitions"][0]["excerpt"].as_str().unwrap();
+    assert!(excerpt.contains("return 1"));
+    assert!(!excerpt.contains("unrelated"));
+}

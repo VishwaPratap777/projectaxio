@@ -32,6 +32,8 @@ name = "diff check"
 argv = ["git", "diff", "--check"]
 ```
 
+Map the first acceptance criterion to a check with `axiom specify <task-id> --criterion-check "1=diff check"` when that check actually proves the criterion. The CLI reports check results and mapped acceptance separately.
+
 Once edits are ready, run `axiom verify <task-id>` to inspect the expected configuration digest. Review the configuration before supplying its digest to `axiom verify <task-id> --approve-config <digest>`. The digest ties the request to the command list you reviewed. Each check inherits the agent host's execution permissions. Axiom records observed exit status and timing and suppresses subprocess output in this version. Check results become stale when the task, configuration, or worktree fingerprint changes.
 
 High-risk tasks currently stop at human review. Syntax-aware indexing, human approval continuation, and provider token tracking are later work. The two skill installation paths are covered by the CLI integration tests. Live-host behavior must also pass the Phase 1 compatibility check.

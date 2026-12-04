@@ -1,6 +1,6 @@
 use crate::{
     policy::{self, Mode},
-    project::{atomic_write, digest, ensure_real_path, Project},
+    project::{atomic_write, digest, ensure_real_path, CheckCategory, Project},
     task::Task,
 };
 use anyhow::{ensure, Result};
@@ -78,7 +78,7 @@ fn scope_matches(path: &Path, scope: &str) -> bool {
     scope == "." || path.starts_with(Path::new(scope))
 }
 
-fn validate_scope(project: &Project, task: &Task) -> Result<()> {
+fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> {
     let changed = changed_files(project, &task.base_revision)?;
     let changed_strings = changed.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
     let route = policy::route(task.kind, &task.summary, &changed_strings, Some(task.route.mode));
@@ -88,7 +88,13 @@ fn validate_scope(project: &Project, task: &Task) -> Result<()> {
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>();
     ensure!(outside.is_empty(), "changes outside recorded scope: {}", outside.join(", "));
-    Ok(())
+    let mut required = task.route.required_checks.clone();
+    for category in route.required_checks {
+        if !required.contains(&category) {
+            required.push(category);
+        }
+    }
+    Ok(required)
 }
 
 fn fingerprint(project: &Project) -> Result<String> {
@@ -173,10 +179,14 @@ pub fn stats(project: &Project, task: &Task) -> Result<Option<Stats>> {
 
 pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     ensure!(task.next_stage() == "implement", "task must reach implementation before verification");
-    validate_scope(project, task)?;
+    let required = validate_scope(project, task)?;
     let (config, config_digest) = project.config()?;
     ensure!(config_digest == approved, "approval does not match current configuration digest");
     ensure!(!config.checks.is_empty(), "no verification checks configured");
+    for category in required {
+        ensure!(config.checks.iter().any(|check| check.category == category),
+            "no verification command is configured for the {category:?} gate");
+    }
     let worktree_digest = fingerprint(project)?;
     let task_digest = task.digest()?;
     let started_at = epoch()?;

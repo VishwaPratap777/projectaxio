@@ -1,5 +1,5 @@
 use crate::{
-    approval, context,
+    approval, checkpoint, context,
     index::Index,
     integrations::{self, Host},
     memory::{self, Topic},
@@ -52,8 +52,14 @@ enum Action {
     },
     /// Record the task digest explicitly approved by the human reviewer.
     ApproveRisk { id: String, reviewed_digest: String },
-    /// Recover the current state of a task.
-    Resume { id: String },
+    /// Record a task checkpoint without changing repository files.
+    Checkpoint { id: String, label: String },
+    /// Recover task state or inspect a saved checkpoint.
+    Resume {
+        id: String,
+        #[arg(long)]
+        checkpoint: Option<String>,
+    },
     /// Search repository text within a JSON byte budget.
     Context {
         query: String,
@@ -194,7 +200,23 @@ pub fn run() -> Result<ExitCode> {
             approval::record(&project, &task, reviewed_digest)?;
             described_task(&project, task)?
         }
-        Action::Resume { id } => described_task(&project, Task::load(&project, &id)?)?,
+        Action::Checkpoint { id, label } => {
+            let _lock = Task::lock(&project, &id)?;
+            let task = Task::load(&project, &id)?;
+            json!({ "checkpoint": checkpoint::save(&project, task, &label)? })
+        }
+        Action::Resume { id, checkpoint } => {
+            let task = Task::load(&project, &id)?;
+            if let Some(label) = checkpoint {
+                let saved = checkpoint::load(&project, &task, &label)?;
+                let revision_changed = saved.revision != project.head()?;
+                let task_changed = saved.task.digest()? != task.digest()?;
+                json!({ "checkpoint": saved, "current": described_task(&project, task)?,
+                    "revision_changed": revision_changed, "task_changed": task_changed })
+            } else {
+                described_task(&project, task)?
+            }
+        }
         Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
         Action::Index { search } => {
             let mut index = Index::open(&project)?;

@@ -1,6 +1,7 @@
 use anyhow::Result;
 
 mod approval;
+mod checkpoint;
 mod cli;
 mod context;
 mod index;

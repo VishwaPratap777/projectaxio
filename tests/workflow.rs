@@ -244,3 +244,18 @@ fn a_guide_returns_one_stage_without_picking_up_other_workflows() {
     assert!(guide.contains("--root-cause"));
     assert!(!guide.contains("# implement"));
 }
+
+#[test]
+fn a_missing_check_is_observed_as_unavailable_and_cannot_complete_the_task() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'missing'\nargv = ['no-such-axiom-test-executable']\n");
+    let task = repo.ok(&["build", "Check fixtures", "--criterion", "Check succeeds", "--plan", "Run it"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    let result = repo.run(&["verify", id, "--approve-config", digest]);
+    assert!(!result.status.success());
+    assert_eq!(parse(&result)["evidence"]["checks"][0]["status"], "unavailable");
+    assert!(!repo.run(&["complete", id]).status.success());
+}

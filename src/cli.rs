@@ -87,13 +87,21 @@ fn described_task(task: Task) -> Value {
     json!({ "stage": task.next_stage(), "task": task })
 }
 
-fn validate_paths(paths: &[String]) -> Result<()> {
+fn normalize_paths(paths: Vec<String>) -> Result<Vec<String>> {
+    let mut normalized = Vec::new();
     for path in paths {
-        ensure!(!path.is_empty() && Path::new(path).components().all(|component| {
+        ensure!(!path.is_empty() && Path::new(&path).components().all(|component| {
             matches!(component, Component::Normal(_) | Component::CurDir)
         }), "scope path must be relative to the project: {path}");
+        let parts = Path::new(&path).components().filter_map(|component| match component {
+            Component::Normal(part) => part.to_str(),
+            _ => None,
+        }).collect::<Vec<_>>();
+        normalized.push(if parts.is_empty() { ".".into() } else { parts.join("/") });
     }
-    Ok(())
+    normalized.sort();
+    normalized.dedup();
+    Ok(normalized)
 }
 
 fn validate_text(values: &[String]) -> Result<()> {
@@ -102,11 +110,11 @@ fn validate_text(values: &[String]) -> Result<()> {
 }
 
 fn open(project: &Project, kind: Kind, args: OpenTask) -> Result<Value> {
-    validate_paths(&args.path)?;
+    let scope = normalize_paths(args.path)?;
     validate_text(&args.criterion)?;
     project.config()?;
     Ok(described_task(Task::create(
-        project, kind, args.summary, args.path, args.criterion, args.plan, args.mode,
+        project, kind, args.summary, scope, args.criterion, args.plan, args.mode,
     )?))
 }
 
@@ -124,9 +132,11 @@ pub fn run() -> Result<ExitCode> {
         Action::Fix(args) => open(&project, Kind::Bug, args)?,
         Action::Plan(args) => open(&project, Kind::Plan, args)?,
         Action::Specify { id, path, criterion, plan, root_cause, criterion_checks } => {
-            validate_paths(&path)?;
+            let path = normalize_paths(path)?;
             validate_text(&criterion)?;
-            validate_text(&root_cause.iter().cloned().collect::<Vec<_>>())?;
+            if let Some(cause) = &root_cause {
+                ensure!(!cause.trim().is_empty(), "root cause must contain text");
+            }
             let _lock = Task::lock(&project, &id)?;
             let mut task = Task::load(&project, &id)?;
             if !path.is_empty() {

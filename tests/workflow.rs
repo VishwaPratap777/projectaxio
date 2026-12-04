@@ -137,3 +137,18 @@ fn tsx_definitions_and_calls_are_found_by_symbol_name() {
     assert_eq!(result["definitions"][0]["first_line"], 1);
     assert_eq!(result["syntactic_calls"][0]["line"], 4);
 }
+
+#[test]
+fn index_refresh_updates_renamed_content_and_removes_deleted_symbols() {
+    let repo = Repo::new();
+    repo.write("initial.ts", "export function before() {}\n");
+    assert_eq!(repo.ok(&["index"])["refresh"]["indexed"], 2);
+    assert_eq!(repo.ok(&["index"])["refresh"]["unchanged"], 2);
+    fs::rename(repo.path().join("initial.ts"), repo.path().join("next.ts")).unwrap();
+    repo.write("next.ts", "export function after() {}\n");
+    let refreshed = repo.ok(&["index"]);
+    assert_eq!(refreshed["refresh"]["removed"], 1);
+    assert_eq!(refreshed["refresh"]["indexed"], 1);
+    assert_eq!(repo.ok(&["symbol", "before"])["definitions"].as_array().unwrap().len(), 0);
+    assert_eq!(repo.ok(&["symbol", "after"])["definitions"][0]["path"], "next.ts");
+}

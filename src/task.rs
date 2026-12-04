@@ -76,10 +76,10 @@ impl Task {
             "specify"
         } else if self.route.mode != Mode::Fast && self.plan.as_deref().unwrap_or("").trim().is_empty() {
             "plan"
-        } else if self.route.mode == Mode::Deep && !approved {
-            "human_review"
         } else if self.kind == Kind::Bug && self.root_cause.is_none() {
             "debug"
+        } else if self.route.mode == Mode::Deep && !approved {
+            "human_review"
         } else if self.kind == Kind::Plan {
             "plan_ready"
         } else {

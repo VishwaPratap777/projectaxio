@@ -1,6 +1,6 @@
-# Axiom
+![Axiom — Less context. Better code.](assets/axiom-banner.webp)
 
-Axiom is a local engineering workflow CLI for Codex and Claude Code. It routes changes by risk, retrieves bounded source excerpts, and records the results of approved verification commands.
+Axiom is a local engineering framework for Codex and Claude Code. It adapts the workflow to each task, pulls in relevant code, and records what was verified.
 
 This repository contains the first workflow slice. See [the implementation plan](plan.md) for later milestones.
 

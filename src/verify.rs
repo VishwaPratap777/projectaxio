@@ -90,6 +90,10 @@ fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> 
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>();
     ensure!(outside.is_empty(), "changes outside recorded scope: {}", outside.join(", "));
+    if task.route.mode == Mode::Deep {
+        ensure!(route.required_checks.iter().all(|category| task.route.required_checks.contains(category)),
+            "the diff introduces an unapproved engineering gate; update the task with the affected paths");
+    }
     let mut required = task.route.required_checks.clone();
     for category in route.required_checks {
         if !required.contains(&category) {

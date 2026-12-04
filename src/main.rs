@@ -5,6 +5,7 @@ mod cli;
 mod context;
 mod index;
 mod integrations;
+mod memory;
 mod policy;
 mod project;
 mod syntax;

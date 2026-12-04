@@ -2,6 +2,7 @@ use crate::{
     approval, context,
     index::Index,
     integrations::{self, Host},
+    memory::{self, Topic},
     policy::{self, Kind, Mode},
     project::Project,
     task::Task,
@@ -66,6 +67,14 @@ enum Action {
     },
     /// Find definitions for a Rust or TypeScript symbol.
     Symbol { name: String },
+    /// Save a project note with a committed source reference.
+    Remember { topic: Topic, note: String, source: std::path::PathBuf },
+    /// Find saved project notes and see whether their sources changed.
+    Memory {
+        query: String,
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+    },
     /// List configured commands for human review or read/run checks for a task.
     Verify {
         id: String,
@@ -198,6 +207,10 @@ pub fn run() -> Result<ExitCode> {
             index.refresh(&project)?;
             json!({ "definitions": index.symbols(&name)?, "syntactic_calls": index.calls(&name)? })
         }
+        Action::Remember { topic, note, source } =>
+            json!({ "note": memory::remember(&project, topic, note, source)? }),
+        Action::Memory { query, limit } =>
+            json!({ "notes": memory::find(&project, &query, limit)? }),
         Action::Verify { id, approve_config } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;

@@ -1,0 +1,39 @@
+name: Tiny fix benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/tiny_fix.py'
+      - '.github/workflows/benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cargo build --locked
+      - name: Install pinned benchmark tools
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/axiom-benchmark"
+          "${RUNNER_TEMP}/axiom-benchmark/bin/pip" install 'tiktoken==0.12.0'
+          npm install --prefix "${RUNNER_TEMP}/openspec-benchmark" '@fission-ai/openspec@2.3.0'
+      - name: Compare workflow context
+        run: |
+          replay() {
+            "${RUNNER_TEMP}/axiom-benchmark/bin/python" benchmarks/tiny_fix.py \
+              --axiom target/debug/axiom \
+              --openspec "${RUNNER_TEMP}/openspec-benchmark/node_modules/.bin/openspec"
+          }
+          replay | tee "${RUNNER_TEMP}/tiny-fix-first.json"
+          replay | tee "${RUNNER_TEMP}/tiny-fix-second.json"
+          cmp "${RUNNER_TEMP}/tiny-fix-first.json" "${RUNNER_TEMP}/tiny-fix-second.json"

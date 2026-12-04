@@ -290,3 +290,21 @@ fn changed_configuration_requires_a_new_approval_digest() {
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("does not match current configuration"));
 }
+
+#[test]
+fn verification_detects_an_unexpected_change_outside_task_scope() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Update fixture", "--path", "./README.md", "--criterion",
+        "Readme contains the text", "--plan", "Edit the readme"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    repo.write("README.md", "update\n");
+    repo.write("unrelated.txt", "outside the recorded scope\n");
+    let pending = parse(&repo.run(&["verify", id]));
+    let digest = pending["config_digest"].as_str().unwrap();
+    let result = repo.run(&["verify", id, "--approve-config", digest]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unrelated.txt"));
+    assert_eq!(repo.ok(&["review", id])["changed_paths"].as_array().unwrap().len(), 2);
+}

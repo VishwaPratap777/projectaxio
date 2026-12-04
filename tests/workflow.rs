@@ -111,10 +111,15 @@ fn passing_commands_need_explicit_acceptance_mappings() {
     let checks_only = repo.ok(&["verify", id, "--approve-config", digest]);
     assert_eq!(checks_only["checks_passed"], true);
     assert_eq!(checks_only["acceptance_verified"], false);
+    assert!(!repo.run(&["complete", id]).status.success());
 
     repo.ok(&["specify", id, "--criterion-check", "1=diff"]);
     let mapped = repo.ok(&["verify", id, "--approve-config", digest]);
     assert_eq!(mapped["acceptance_verified"], true);
+    assert_eq!(repo.ok(&["complete", id])["stage"], "complete");
+    assert_eq!(repo.ok(&["resume", id])["stage"], "complete");
+    repo.write("README.md", "post-delivery change\n");
+    assert_eq!(repo.ok(&["resume", id])["stage"], "implement");
 }
 
 #[test]

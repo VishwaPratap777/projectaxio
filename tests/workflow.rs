@@ -172,3 +172,17 @@ fn project_notes_reference_a_revision_and_flag_changed_source() {
     assert_eq!(repo.ok(&["memory", "fixture"])["notes"][0]["stale"], true);
     assert!(!repo.run(&["remember", "convention", "Uncommitted entry", "README.md"]).status.success());
 }
+
+#[test]
+fn a_checkpoint_preserves_the_previous_plan_without_restoring_it() {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    let task = repo.ok(&["plan", "Design a new command", "--criterion", "Document input", "--plan", "Original plan"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    repo.ok(&["checkpoint", id, "before-review"]);
+    repo.ok(&["specify", id, "--plan", "Revised plan"]);
+    let loaded = repo.ok(&["resume", id, "--checkpoint", "before-review"]);
+    assert_eq!(loaded["checkpoint"]["task"]["plan"], "Original plan");
+    assert_eq!(loaded["current"]["task"]["plan"], "Revised plan");
+    assert_eq!(loaded["task_changed"], true);
+}

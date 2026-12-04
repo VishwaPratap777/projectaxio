@@ -18,4 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup update stable
       - run: cargo test
+      - name: Record resolved dependencies
+        if: matrix.os == 'ubuntu-latest'
+        run: cat Cargo.lock
       - run: git diff --check

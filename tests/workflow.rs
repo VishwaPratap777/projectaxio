@@ -233,3 +233,14 @@ fn stats_keep_context_estimates_separate_from_reported_provider_usage() {
     assert_eq!(stats["usage"]["provider_totals"]["input"], 100);
     assert_eq!(stats["usage"]["provider_totals"]["cached_input"], 60);
 }
+
+#[test]
+fn a_guide_returns_one_stage_without_picking_up_other_workflows() {
+    let repo = Repo::new();
+    let output = repo.run(&["guide", "debug"]);
+    assert!(output.status.success());
+    let guide = String::from_utf8(output.stdout).unwrap();
+    assert!(guide.starts_with("# debug\n"));
+    assert!(guide.contains("--root-cause"));
+    assert!(!guide.contains("# implement"));
+}

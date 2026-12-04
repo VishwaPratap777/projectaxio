@@ -1,0 +1,170 @@
+use crate::{
+    context,
+    integrations::{self, Host},
+    policy::{self, Kind, Mode},
+    project::Project,
+    task::Task,
+    verify,
+};
+use anyhow::{ensure, Result};
+use clap::{Args, Parser, Subcommand};
+use serde_json::{json, Value};
+use std::{path::{Component, Path}, process::ExitCode};
+
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Initialize Axiom in the current Git project.
+    Init,
+    /// Install the project skill for Codex, Claude Code, or both.
+    Install {
+        #[arg(value_enum, default_value = "both")]
+        host: Host,
+    },
+    /// Open a feature task.
+    Build(OpenTask),
+    /// Open a bug task.
+    Fix(OpenTask),
+    /// Open a planning-only task.
+    Plan(OpenTask),
+    /// Record acceptance criteria, scope, and investigation.
+    Specify {
+        id: String,
+        #[arg(long)]
+        path: Vec<String>,
+        #[arg(long)]
+        criterion: Vec<String>,
+        #[arg(long)]
+        plan: Option<String>,
+        #[arg(long)]
+        root_cause: Option<String>,
+    },
+    /// Recover the current state of a task.
+    Resume { id: String },
+    /// Search repository text within a JSON byte budget.
+    Context {
+        query: String,
+        #[arg(long, default_value_t = 4000)]
+        budget: usize,
+    },
+    /// List configured commands for human review or read/run checks for a task.
+    Verify {
+        id: String,
+        #[arg(long)]
+        approve_config: Option<String>,
+    },
+    /// Inspect the repository and its Axiom configuration.
+    Doctor,
+}
+
+#[derive(Args)]
+struct OpenTask {
+    summary: String,
+    #[arg(long)]
+    path: Vec<String>,
+    #[arg(long)]
+    criterion: Vec<String>,
+    #[arg(long)]
+    plan: Option<String>,
+    #[arg(long, value_enum)]
+    mode: Option<Mode>,
+}
+
+fn described_task(task: Task) -> Value {
+    json!({ "stage": task.next_stage(), "task": task })
+}
+
+fn validate_paths(paths: &[String]) -> Result<()> {
+    for path in paths {
+        ensure!(!path.is_empty() && Path::new(path).components().all(|component| {
+            matches!(component, Component::Normal(_) | Component::CurDir)
+        }), "scope path must be relative to the project: {path}");
+    }
+    Ok(())
+}
+
+fn validate_text(values: &[String]) -> Result<()> {
+    ensure!(values.iter().all(|value| !value.trim().is_empty()), "entries must contain text");
+    Ok(())
+}
+
+fn open(project: &Project, kind: Kind, args: OpenTask) -> Result<Value> {
+    validate_paths(&args.path)?;
+    validate_text(&args.criterion)?;
+    project.config()?;
+    Ok(described_task(Task::create(
+        project, kind, args.summary, args.path, args.criterion, args.plan, args.mode,
+    )?))
+}
+
+pub fn run() -> Result<ExitCode> {
+    let cli = Cli::parse();
+    let project = Project::discover()?;
+    let mut success = true;
+    let payload = match cli.command {
+        Action::Init => {
+            project.init()?;
+            json!({ "configuration": project.state.join("config.toml") })
+        }
+        Action::Install { host } => json!({ "skills": integrations::install(&project, host)? }),
+        Action::Build(args) => open(&project, Kind::Feature, args)?,
+        Action::Fix(args) => open(&project, Kind::Bug, args)?,
+        Action::Plan(args) => open(&project, Kind::Plan, args)?,
+        Action::Specify { id, path, criterion, plan, root_cause } => {
+            validate_paths(&path)?;
+            validate_text(&criterion)?;
+            validate_text(&root_cause.iter().cloned().collect::<Vec<_>>())?;
+            let mut task = Task::load(&project, &id)?;
+            if !path.is_empty() {
+                task.scope = path;
+                task.route = policy::route(task.kind, &task.summary, &task.scope, Some(task.route.mode));
+            }
+            if !criterion.is_empty() {
+                task.criteria = criterion;
+            }
+            if plan.is_some() {
+                task.plan = plan;
+            }
+            if root_cause.is_some() {
+                task.root_cause = root_cause;
+            }
+            task.save(&project)?;
+            described_task(task)
+        }
+        Action::Resume { id } => described_task(Task::load(&project, &id)?),
+        Action::Context { query, budget } => json!({ "matches": context::search(&project, &query, budget)? }),
+        Action::Verify { id, approve_config } => {
+            let task = Task::load(&project, &id)?;
+            if let Some(approved) = approve_config {
+                let evidence = verify::run(&project, &task, &approved)?;
+                success = evidence.passed();
+                json!({ "checks_passed": success, "evidence": evidence })
+            } else if let Some(evidence) = verify::inspect(&project, &task)? {
+                success = evidence.passed();
+                json!({ "checks_passed": success, "evidence": evidence })
+            } else {
+                let (_, config_digest) = project.config()?;
+                success = false;
+                json!({ "status": "pending", "config_digest": config_digest,
+                    "configuration": project.state.join("config.toml") })
+            }
+        }
+        Action::Doctor => {
+            let config = project.config();
+            success = config.is_ok();
+            json!({
+                "root": project.root,
+                "configuration_ok": success,
+                "configuration_error": config.err().map(|error| error.to_string()),
+            })
+        }
+    };
+    println!("{}", serde_json::to_string_pretty(&json!({ "version": 1, "result": payload }))?);
+    Ok(if success { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}

@@ -17,7 +17,11 @@ fn bug_workflow_records_current_evidence_and_detects_changed_inputs() {
     let id = task["task"]["id"].as_str().unwrap();
     let task = repo.ok(&["specify", id, "--criterion", "Contains the corrected term"]);
     assert_eq!(task["stage"], "debug");
-    let task = repo.ok(&["specify", id, "--root-cause", "Stale term in README"]);
+    let unverified = repo.run(&["specify", id, "--root-cause", "Stale term in README"]);
+    assert!(!unverified.status.success());
+    assert_eq!(repo.ok(&["resume", id])["stage"], "debug");
+    let task = repo.ok(&["specify", id, "--root-cause", "Stale term in README",
+        "--root-cause-source", "README.md:1"]);
     assert_eq!(task["stage"], "implement");
     repo.write("README.md", "corrected term\n");
 
@@ -158,6 +162,12 @@ fn passing_commands_need_explicit_acceptance_mappings() {
     repo.ok(&["specify", id, "--criterion-check", "1=diff"]);
     let mapped = repo.ok(&["verify", id, "--approve-config", digest]);
     assert_eq!(mapped["acceptance_verified"], true);
+    assert_eq!(mapped["delivery_ready"], false);
+    assert!(!repo.run(&["complete", id]).status.success());
+    repo.quality_review(id, "diff", "");
+    assert!(!repo.run(&["complete", id]).status.success());
+    let reviewed = repo.ok(&["verify", id, "--approve-config", digest]);
+    assert_eq!(reviewed["delivery_ready"], true);
     assert_eq!(repo.ok(&["complete", id])["stage"], "complete");
     assert_eq!(repo.ok(&["resume", id])["stage"], "complete");
     repo.write("README.md", "post-delivery change\n");
@@ -496,4 +506,91 @@ fn gitignored_private_state_is_not_an_unexpected_source_change() {
     assert!(untracked.contains(".devflow/config.toml"));
     assert!(!untracked.contains(".devflow/tasks/"));
     assert!(!untracked.contains(".devflow/checkpoints/"));
+}
+
+fn quality_fixture() -> (Repo, String, String) {
+    let repo = Repo::new();
+    repo.ok(&["init"]);
+    repo.write(".devflow/config.toml",
+        "[[checks]]\nname = 'diff'\nargv = ['git', 'diff', '--check']\n");
+    let task = repo.ok(&["build", "Review documentation", "--path", "README.md",
+        "--criterion", "Diff contains no whitespace errors", "--plan", "Inspect the README diff"]);
+    let id = task["task"]["id"].as_str().unwrap().to_owned();
+    repo.ok(&["specify", &id, "--criterion-check", "1=diff"]);
+    let digest = parse(&repo.run(&["verify", &id]))["config_digest"].as_str().unwrap().to_owned();
+    (repo, id, digest)
+}
+
+#[test]
+fn partial_review_and_an_external_limitation_block_delivery() {
+    let (repo, id, digest) = quality_fixture();
+    let state = repo.ok(&["review", &id]);
+    repo.write(".devflow/review.toml", "[aspects.security]\noutcome = 'blocked'\nnote = 'Credential review environment is unavailable'\n");
+    let recorded = repo.ok(&["review", &id, "--record", ".devflow/review.toml",
+        "--snapshot", state["quality"]["snapshot"].as_str().unwrap()]);
+    let blockers = recorded["quality"]["blockers"].to_string();
+    assert!(blockers.contains("missing review aspect: functionality"));
+    assert!(blockers.contains("Credential review environment is unavailable"));
+    let verified = repo.ok(&["verify", &id, "--approve-config", &digest]);
+    assert_eq!(verified["checks_passed"], true);
+    assert_eq!(verified["delivery_ready"], false);
+    assert!(!repo.run(&["complete", &id]).status.success());
+}
+
+#[test]
+fn a_finding_must_be_resolved_and_reverified_without_erasing_its_history() {
+    let (repo, id, digest) = quality_fixture();
+    let finding = "\n[findings.spacing]\nsummary = 'README has unintended trailing whitespace'\nevidence = [{kind = 'source', location = 'README.md:1'}]\n";
+    repo.write("README.md", "temporary bad whitespace \n");
+    let open = repo.quality_review(&id, "diff", finding);
+    assert!(open["quality"]["blockers"].to_string().contains("unresolved finding spacing"));
+    let failed = repo.run(&["verify", &id, "--approve-config", &digest]);
+    assert!(!failed.status.success());
+    repo.write("README.md", "properly spaced\n");
+    let revised = repo.ok(&["review", &id]);
+    repo.write(".devflow/erase.toml", "[findings]\n");
+    let erase = repo.run(&["review", &id, "--record", ".devflow/erase.toml", "--snapshot",
+        revised["quality"]["snapshot"].as_str().unwrap()]);
+    assert!(!erase.status.success());
+    assert!(String::from_utf8_lossy(&erase.stderr).contains("cannot be removed"));
+    assert_eq!(repo.ok(&["verify", &id, "--approve-config", &digest])["delivery_ready"], false);
+
+    let resolved = format!("{finding}[findings.spacing.resolution]\nnote = 'Removed trailing whitespace'\nevidence = [{{kind = 'source', location = 'README.md:1'}}]\nregression_check = 'diff'\n");
+    repo.quality_review(&id, "diff", &resolved);
+    let premature = repo.run(&["complete", &id]);
+    assert!(String::from_utf8_lossy(&premature.stderr).contains("rerun verification"));
+    assert_eq!(repo.ok(&["verify", &id, "--approve-config", &digest])["delivery_ready"], true);
+    assert_eq!(repo.ok(&["complete", &id])["stage"], "complete");
+}
+
+#[test]
+fn review_rejects_nonexistent_evidence_and_stale_snapshots() {
+    let (repo, id, _) = quality_fixture();
+    let before = repo.ok(&["review", &id]);
+    repo.write(".devflow/review.toml", "[aspects.maintainability]\noutcome = 'checked'\nnote = 'Inspected the document'\nevidence = [{kind = 'source', location = 'README.md:9000'}]\n");
+    let snapshot = before["quality"]["snapshot"].as_str().unwrap();
+    let invalid = repo.run(&["review", &id, "--record", ".devflow/review.toml", "--snapshot", snapshot]);
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("source line does not exist"));
+    repo.write("README.md", "new snapshot\n");
+    let stale = repo.run(&["review", &id, "--record", ".devflow/review.toml", "--snapshot", snapshot]);
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("review snapshot is stale"));
+}
+
+#[test]
+fn a_new_approval_digest_cannot_replace_a_baseline_check() {
+    let (repo, id, _) = quality_fixture();
+    repo.write(".devflow/config.toml", "[[checks]]\nname = 'diff'\nargv = ['git', 'version']\n");
+    let digest = parse(&repo.run(&["verify", &id]))["config_digest"].as_str().unwrap().to_owned();
+    let weakened = repo.run(&["verify", &id, "--approve-config", &digest]);
+    assert!(!weakened.status.success());
+    assert!(String::from_utf8_lossy(&weakened.stderr).contains("baseline check diff was removed or changed"));
+}
+
+#[test]
+fn changes_to_tests_force_a_test_integrity_assessment() {
+    let (repo, id, _) = quality_fixture();
+    repo.write("tests/example.rs", "#[test] fn updated_test() {}\n");
+    repo.ok(&["specify", &id, "--path", "README.md", "--path", "tests"]);
+    let review = repo.quality_review(&id, "diff", "");
+    assert!(review["quality"]["blockers"].to_string().contains("test_integrity is required"));
 }

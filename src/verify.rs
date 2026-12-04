@@ -2,6 +2,7 @@ use crate::{
     approval,
     policy::{self, Mode},
     project::{atomic_write, digest, ensure_real_path, CheckCategory, Project},
+    quality,
     task::Task,
 };
 use anyhow::{ensure, Result};
@@ -39,6 +40,8 @@ pub struct Evidence {
     pub task_digest: String,
     pub config_digest: String,
     #[serde(default)]
+    pub review_digest: Option<String>,
+    #[serde(default)]
     pub revision: String,
     pub worktree_digest: String,
     pub started_at: u64,
@@ -54,9 +57,13 @@ impl Evidence {
                 task.criterion_checks.get(&index).is_some_and(|name| {
                     self.checks
                         .iter()
-                        .any(|check| &check.name == name && matches!(check.status, Status::Passed))
+                        .any(|check| &check.name == name && check.passed())
                 })
             })
+    }
+
+    pub fn check_passed(&self, name: &str) -> bool {
+        self.checks.iter().any(|check| check.name == name && check.passed())
     }
 
     pub fn passed(&self) -> bool {
@@ -64,7 +71,13 @@ impl Evidence {
             && self
                 .checks
                 .iter()
-                .all(|check| matches!(check.status, Status::Passed))
+                .all(CheckResult::passed)
+    }
+}
+
+impl CheckResult {
+    fn passed(&self) -> bool {
+        matches!(self.status, Status::Passed) && self.exit_code == Some(0)
     }
 }
 
@@ -92,7 +105,7 @@ fn scope_matches(path: &Path, scope: &str) -> bool {
     scope == "." || path.starts_with(Path::new(scope))
 }
 
-fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> {
+pub fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> {
     let changed = changed_files(project, &task.base_revision)?;
     let changed_strings = changed
         .iter()
@@ -131,7 +144,7 @@ fn validate_scope(project: &Project, task: &Task) -> Result<Vec<CheckCategory>> 
     Ok(required)
 }
 
-fn fingerprint(project: &Project) -> Result<String> {
+pub fn fingerprint(project: &Project) -> Result<String> {
     let mut manifest = Sha256::new();
     manifest.update(project.head()?.as_bytes());
     for path in project.files()? {
@@ -200,8 +213,10 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
-    let (_, config_digest) = project.config()?;
-    if evidence.schema_version != 1
+    let (config, config_digest) = project.config()?;
+    task.preserve_checks(&config)?;
+    let approved_risk = task.route.mode == Mode::Deep && approval::matches(project, task)?;
+    if task.stage_with_approval(approved_risk) != "implement" || evidence.schema_version != 2
         || evidence.task_id != task.id
         || evidence.task_digest != task.digest()?
         || evidence.config_digest != config_digest
@@ -210,6 +225,8 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
     {
         return Err(StaleEvidence.into());
     }
+    ensure!(evidence.checks.is_empty() || evidence.checks.iter().map(|check| &check.name)
+        .eq(config.checks.iter().map(|check| &check.name)), "verification receipt does not cover the configured checks");
     Ok(Some(evidence))
 }
 
@@ -226,7 +243,7 @@ pub fn stats(project: &Project, task: &Task) -> Result<Option<Stats>> {
         passed: evidence
             .checks
             .iter()
-            .filter(|check| matches!(check.status, Status::Passed))
+            .filter(|check| check.passed())
             .count(),
         total_duration_ms: evidence.checks.iter().fold(0_u64, |total, check| {
             total.saturating_add(check.duration_ms)
@@ -240,12 +257,14 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
         task.stage_with_approval(approved_risk) == "implement",
         "task must reach implementation before verification"
     );
+    let worktree_digest = fingerprint(project)?;
     let required = validate_scope(project, task)?;
     let (config, config_digest) = project.config()?;
     ensure!(
         config_digest == approved,
         "approval does not match current configuration digest"
     );
+    task.preserve_checks(&config)?;
     ensure!(
         !config.checks.is_empty(),
         "no verification checks configured"
@@ -257,16 +276,17 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
         );
     }
     let revision = project.head()?;
-    let worktree_digest = fingerprint(project)?;
     let task_digest = task.digest()?;
     let started_at = epoch()?;
+    let review_digest = quality::review_digest(project, task)?;
     // An attempted rerun supersedes an earlier receipt even if the process is interrupted.
     let path = evidence_path(project, task);
     let unavailable = Evidence {
-        schema_version: 1,
+        schema_version: 2,
         task_id: task.id.clone(),
         task_digest: task_digest.clone(),
         config_digest: config_digest.clone(),
+        review_digest: review_digest.clone(),
         revision: revision.clone(),
         worktree_digest: worktree_digest.clone(),
         started_at,
@@ -301,14 +321,16 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     ensure!(
         task_digest == Task::load(project, &task.id)?.digest()?
             && worktree_digest == fingerprint(project)?
-            && config_digest == digest(&config_after),
-        "task, worktree, or configuration changed while checks ran"
+            && config_digest == digest(&config_after)
+            && review_digest == quality::review_digest(project, task)?,
+        "task, worktree, configuration, or review changed while checks ran"
     );
     let evidence = Evidence {
-        schema_version: 1,
+        schema_version: 2,
         task_id: task.id.clone(),
         task_digest,
         config_digest,
+        review_digest,
         revision,
         worktree_digest,
         started_at,

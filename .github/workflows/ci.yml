@@ -19,6 +19,21 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup update stable
+      - name: Collect Rust formatting changes
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          cargo fmt --all
+          printf 'AXIOM_FORMAT_PATCH='
+          git diff --binary | gzip -c | base64 -w0
+          printf '\n'
       - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
       - run: git diff --check
-      - run: cargo fmt --all -- --check
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --deny warnings

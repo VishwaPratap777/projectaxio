@@ -11,6 +11,7 @@ mod integrations;
 mod memory;
 mod policy;
 mod project;
+mod quality;
 mod spec;
 mod syntax;
 mod task;

@@ -1,5 +1,6 @@
 use crate::{
     project::{atomic_write, digest, ensure_real_path, Project},
+    quality,
     task::Task,
     verify,
 };
@@ -22,6 +23,14 @@ fn path(project: &Project, task: &Task) -> PathBuf {
         .join("delivery.json")
 }
 
+pub fn ready(project: &Project, task: &Task, evidence: &verify::Evidence) -> Result<bool> {
+    if !evidence.acceptance_verified(task) {
+        return Ok(false);
+    }
+    let coverage = quality::coverage(project, task, Some(evidence), &verify::validate_scope(project, task)?)?;
+    Ok(coverage.blockers.is_empty())
+}
+
 pub fn record(project: &Project, task: &Task) -> Result<Delivery> {
     let evidence =
         verify::inspect(project, task)?.context("run verification before completing the task")?;
@@ -29,6 +38,8 @@ pub fn record(project: &Project, task: &Task) -> Result<Delivery> {
         evidence.acceptance_verified(task),
         "each criterion needs a current passing check"
     );
+    let coverage = quality::coverage(project, task, Some(&evidence), &verify::validate_scope(project, task)?)?;
+    ensure!(coverage.blockers.is_empty(), "delivery blocked: {}", coverage.blockers.join("; "));
     let delivery = Delivery {
         task_id: task.id.clone(),
         task_digest: task.digest()?,
@@ -55,8 +66,7 @@ pub fn current(project: &Project, task: &Task) -> Result<bool> {
         Err(error) if error.is::<verify::StaleEvidence>() => return Ok(false),
         Err(error) => return Err(error),
     };
-    Ok(
-        delivery.verification_digest == digest(&serde_json::to_vec(&evidence)?)
-            && evidence.acceptance_verified(task),
-    )
+    Ok(delivery.verification_digest == digest(&serde_json::to_vec(&evidence)?)
+        && ready(project, task, &evidence)?)
+
 }

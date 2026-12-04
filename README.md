@@ -19,7 +19,7 @@ You can also run the CLI directly:
 
 ```sh
 axiom fix "Correct the documentation" --path README.md
-axiom specify <task-id> --criterion "README gives the correct command" --root-cause "The example was out of date"
+axiom specify <task-id> --criterion "README gives the correct command" --root-cause "The example was out of date" --root-cause-source README.md:12
 axiom context "example"
 axiom resume <task-id>
 ```
@@ -48,4 +48,32 @@ Save durable findings with `axiom remember <topic> <note> <source>`. The source 
 
 Run `axiom checkpoint <id> <label>` before handing off a longer task. `axiom resume <id> --checkpoint <label>` compares the checkpoint with the current revision and task. Export the current Markdown specification with `axiom spec <id>`.
 
-Run `axiom complete <id>` after every acceptance criterion has a current passing check. Use `axiom guide <stage>` to retrieve one stage's guidance on demand.
+## Mandatory quality review
+
+Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
+
+```toml
+[aspects.functionality]
+outcome = "checked"
+note = "The configured documentation test passed"
+evidence = [{ kind = "check", name = "documentation test" }]
+
+[aspects.concurrency]
+outcome = "not_applicable"
+note = "The patch only changes static README text"
+
+[findings.install-example]
+summary = "The example omits the required argument"
+evidence = [{ kind = "source", location = "README.md:12" }]
+
+[findings.install-example.resolution]
+note = "Restored the argument and added a regression check"
+evidence = [{ kind = "source", location = "README.md:12" }]
+regression_check = "documentation test"
+```
+
+Use `kind = "documentation"` with a local `location = "path:line"` for inspected documentation. A resolution can use `no_regression_test_reason` with a concrete explanation when a regression test is inapplicable. Keep the original finding and its evidence in later reports. Omit its resolution while the defect is open.
+
+Record the report with `axiom review <id> --record <report.toml> --snapshot <digest>`. Then rerun `axiom verify <id> --approve-config <digest>` using the reviewed configuration digest. Axiom validates evidence references, check results, scope, and snapshot freshness. It relies on the reviewer to assess whether a source or check supports a claim and to identify all applicable aspects. Keep that review and configuration approval within your agent host’s trust boundary. Report external verification blockers explicitly.
+
+Run `axiom complete <id>` when verification returns `delivery_ready: true`. Use `axiom install both` to upgrade the previous bundled entrypoints, and `axiom guide <stage>` to load details on demand.

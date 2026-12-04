@@ -6,6 +6,7 @@ use crate::{
     memory::{self, Topic},
     policy::{self, Kind, Mode},
     project::Project,
+    quality::{self, Anchor},
     spec,
     task::Task,
     usage::{self, Tokens},
@@ -57,6 +58,9 @@ enum Action {
         plan: Option<String>,
         #[arg(long)]
         root_cause: Option<String>,
+        /// Inspected source or test supporting the diagnosis, as path:line.
+        #[arg(long)]
+        root_cause_source: Option<String>,
         /// Map a one-based acceptance criterion to a configured check with N=check-name.
         #[arg(long = "criterion-check")]
         criterion_checks: Vec<String>,
@@ -113,7 +117,13 @@ enum Action {
     /// Record delivery when all criteria have current passing evidence.
     Complete { id: String },
     /// Review the current diff scope and classify affected paths.
-    Review { id: String },
+    Review {
+        id: String,
+        #[arg(long, requires = "snapshot")]
+        record: Option<std::path::PathBuf>,
+        #[arg(long, requires = "record")]
+        snapshot: Option<String>,
+    },
     /// Summarize observed verification time for a task.
     Stats { id: String },
     /// Record cumulative tokens reported for this task by the agent host.
@@ -234,6 +244,7 @@ pub fn run() -> Result<ExitCode> {
             criterion,
             plan,
             root_cause,
+            root_cause_source,
             criterion_checks,
         } => {
             let path = normalize_paths(path)?;
@@ -255,8 +266,13 @@ pub fn run() -> Result<ExitCode> {
             if plan.is_some() {
                 task.plan = plan;
             }
-            if root_cause.is_some() {
-                task.root_cause = root_cause;
+            if root_cause.is_some() || root_cause_source.is_some() {
+                ensure!(task.kind == Kind::Bug, "root-cause evidence applies to bug tasks");
+                let source = root_cause_source.as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("record an inspected source with --root-cause-source path:line"))?;
+                ensure!(root_cause.is_some() || task.root_cause.is_some(), "record a root cause with its evidence");
+                task.root_cause = root_cause.or(task.root_cause);
+                task.root_cause_evidence = Some(Anchor::inspect(&project, source)?);
             }
             if !criterion_checks.is_empty() {
                 let (config, _) = project.config()?;
@@ -358,12 +374,12 @@ pub fn run() -> Result<ExitCode> {
             if let Some(approved) = approve_config {
                 let evidence = verify::run(&project, &task, &approved)?;
                 success = evidence.passed();
-                json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
+                json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "delivery_ready": delivery::ready(&project, &task, &evidence)?, "evidence": evidence })
             } else {
                 match verify::inspect(&project, &task) {
                     Ok(Some(evidence)) => {
                         success = evidence.passed();
-                        json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "evidence": evidence })
+                        json!({ "checks_passed": success, "acceptance_verified": evidence.acceptance_verified(&task), "delivery_ready": delivery::ready(&project, &task, &evidence)?, "evidence": evidence })
                     }
                     result => {
                         let status = match result {
@@ -385,7 +401,8 @@ pub fn run() -> Result<ExitCode> {
             let task = Task::load(&project, &id)?;
             json!({ "delivery": delivery::record(&project, &task)?, "stage": "complete" })
         }
-        Action::Review { id } => {
+        Action::Review { id, record, snapshot } => {
+            let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
             let changed = verify::changed_files(&project, &task.base_revision)?;
             let paths = changed
@@ -393,7 +410,18 @@ pub fn run() -> Result<ExitCode> {
                 .map(|path| path.to_string_lossy().into_owned())
                 .collect::<Vec<_>>();
             let route = policy::route(task.kind, &task.summary, &paths, Some(task.route.mode));
-            json!({ "task_id": id, "changed_paths": changed, "route": route })
+            if let (Some(path), Some(snapshot)) = (record, snapshot) {
+                quality::record(&project, &task, &path, &snapshot)?;
+            }
+            let mut categories = task.route.required_checks.clone();
+            for category in &route.required_checks {
+                if !categories.contains(category) {
+                    categories.push(*category);
+                }
+            }
+            let coverage = quality::coverage(&project, &task, None, &categories)?;
+            json!({ "task_id": id, "changed_paths": changed, "route": route,
+                "required_review_aspects": quality::ASPECTS, "quality": coverage })
         }
         Action::Stats { id } => {
             let task = Task::load(&project, &id)?;

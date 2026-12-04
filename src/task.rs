@@ -1,6 +1,7 @@
 use crate::{
     policy::{self, Kind, Mode, Route},
-    project::{atomic_write, digest, ensure_real_path, Project},
+    project::{atomic_write, digest, ensure_real_path, Config, Project},
+    quality::Anchor,
 };
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,10 @@ pub struct Task {
     pub criteria: Vec<String>,
     pub plan: Option<String>,
     pub root_cause: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_cause_evidence: Option<Anchor>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    baseline_checks: BTreeMap<String, String>,
     #[serde(default)]
     pub criterion_checks: BTreeMap<usize, String>,
     pub route: Route,
@@ -59,6 +64,8 @@ impl Task {
             criteria,
             plan,
             root_cause: None,
+            root_cause_evidence: None,
+            baseline_checks: check_digests(&project.config()?.0)?,
             criterion_checks: BTreeMap::new(),
         };
         task.save(project)?;
@@ -123,7 +130,7 @@ impl Task {
             && self.plan.as_deref().unwrap_or("").trim().is_empty()
         {
             "plan"
-        } else if self.kind == Kind::Bug && self.root_cause.is_none() {
+        } else if self.kind == Kind::Bug && (self.root_cause.is_none() || self.root_cause_evidence.is_none()) {
             "debug"
         } else if self.route.mode == Mode::Deep && !approved {
             "human_review"
@@ -134,7 +141,22 @@ impl Task {
         }
     }
 
+    pub fn preserve_checks(&self, config: &Config) -> Result<()> {
+        let current = check_digests(config)?;
+        for (name, digest) in &self.baseline_checks {
+            ensure!(current.get(name) == Some(digest), "baseline check {name} was removed or changed; restore it and add any new checks separately");
+        }
+        Ok(())
+    }
+
     pub fn digest(&self) -> Result<String> {
         Ok(digest(&serde_json::to_vec(self)?))
     }
+}
+
+
+fn check_digests(config: &Config) -> Result<BTreeMap<String, String>> {
+    config.checks.iter().map(|check| {
+        Ok((check.name.clone(), digest(&serde_json::to_vec(&(&check.argv, check.category))?)))
+    }).collect()
 }

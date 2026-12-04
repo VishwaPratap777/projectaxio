@@ -71,3 +71,25 @@ pub fn parse(output: &Output) -> Value {
     assert_eq!(envelope["version"], 1);
     envelope["result"].clone()
 }
+
+impl Repo {
+    pub fn quality_review(&self, id: &str, check: &str, extra: &str) -> Value {
+        let review = self.ok(&["review", id]);
+        let mut report = String::new();
+        for aspect in review["required_review_aspects"].as_array().unwrap() {
+            let aspect = aspect.as_str().unwrap();
+            report.push_str(&format!("[aspects.{aspect}]\n"));
+            if aspect == "functionality" {
+                report.push_str(&format!(
+                    "outcome = 'checked'\nnote = 'Observed the configured fixture check'\nevidence = [{{kind = 'check', name = '{check}'}}]\n"
+                ));
+            } else {
+                report.push_str("outcome = 'not_applicable'\nnote = 'The fixture only changes text in the README'\n");
+            }
+        }
+        report.push_str(extra);
+        self.write(".devflow/quality.toml", &report);
+        self.ok(&["review", id, "--record", ".devflow/quality.toml", "--snapshot",
+            review["quality"]["snapshot"].as_str().unwrap()])
+    }
+}

@@ -1,7 +1,7 @@
 use crate::project::{ensure_real_path, Project};
 use anyhow::{ensure, Result};
 use serde::Serialize;
-use std::{fs, io::Read, path::PathBuf};
+use std::{collections::HashSet, fs, io::Read, path::PathBuf};
 
 pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 
@@ -17,6 +17,7 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
     ensure!((1..=20_000).contains(&budget), "byte budget must be between 1 and 20000");
     let query = query.to_lowercase();
     let mut matches = Vec::new();
+    let mut seen = HashSet::new();
     let mut remaining = budget;
     for path in files(project)? {
         let Some(content) = source(project, &path)? else {
@@ -26,12 +27,17 @@ pub fn search(project: &Project, query: &str, budget: usize) -> Result<Vec<Match
             if !text.to_lowercase().contains(&query) {
                 continue;
             }
-            let item = Match { path: path.clone(), line: index + 1, text: text.chars().take(300).collect() };
+            let excerpt = text.chars().take(300).collect::<String>();
+            if seen.contains(&excerpt) {
+                continue;
+            }
+            let item = Match { path: path.clone(), line: index + 1, text: excerpt };
             let size = serde_json::to_vec(&item)?.len() + 1;
             if size > remaining {
                 continue;
             }
             remaining -= size;
+            seen.insert(item.text.clone());
             matches.push(item);
         }
     }

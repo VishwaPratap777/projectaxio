@@ -1,5 +1,5 @@
 use crate::{
-    approval, checkpoint, context,
+    approval, checkpoint, context, delivery,
     index::Index,
     integrations::{self, Host},
     memory::{self, Topic},
@@ -97,6 +97,8 @@ enum Action {
         #[arg(long)]
         approve_config: Option<String>,
     },
+    /// Record delivery when all criteria have current passing evidence.
+    Complete { id: String },
     /// Review the current diff scope and classify affected paths.
     Review { id: String },
     /// Summarize observed verification time for a task.
@@ -132,7 +134,12 @@ struct OpenTask {
 
 fn described_task(project: &Project, task: Task) -> Result<Value> {
     let approved = task.route.mode == Mode::Deep && approval::matches(project, &task)?;
-    Ok(json!({ "stage": task.stage_with_approval(approved), "task": task,
+    let stage = if delivery::current(project, &task)? {
+        "complete"
+    } else {
+        task.stage_with_approval(approved)
+    };
+    Ok(json!({ "stage": stage, "task": task,
         "task_digest": task.digest()?, "risk_approved": approved }))
 }
 
@@ -288,6 +295,11 @@ pub fn run() -> Result<ExitCode> {
                 json!({ "status": "pending", "config_digest": config_digest,
                     "configuration": project.state.join("config.toml") })
             }
+        }
+        Action::Complete { id } => {
+            let _lock = Task::lock(&project, &id)?;
+            let task = Task::load(&project, &id)?;
+            json!({ "delivery": delivery::record(&project, &task)?, "stage": "complete" })
         }
         Action::Review { id } => {
             let task = Task::load(&project, &id)?;

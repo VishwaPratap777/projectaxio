@@ -4,6 +4,7 @@ mod approval;
 mod checkpoint;
 mod cli;
 mod context;
+mod delivery;
 mod index;
 mod integrations;
 mod memory;

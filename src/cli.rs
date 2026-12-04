@@ -267,10 +267,17 @@ pub fn run() -> Result<ExitCode> {
                 task.plan = plan;
             }
             if root_cause.is_some() || root_cause_source.is_some() {
-                ensure!(task.kind == Kind::Bug, "root-cause evidence applies to bug tasks");
-                let source = root_cause_source.as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("record an inspected source with --root-cause-source path:line"))?;
-                ensure!(root_cause.is_some() || task.root_cause.is_some(), "record a root cause with its evidence");
+                ensure!(
+                    task.kind == Kind::Bug,
+                    "root-cause evidence applies to bug tasks"
+                );
+                let source = root_cause_source.as_deref().ok_or_else(|| {
+                    anyhow::anyhow!("record an inspected source with --root-cause-source path:line")
+                })?;
+                ensure!(
+                    root_cause.is_some() || task.root_cause.is_some(),
+                    "record a root cause with its evidence"
+                );
                 task.root_cause = root_cause.or(task.root_cause);
                 task.root_cause_evidence = Some(Anchor::inspect(&project, source)?);
             }
@@ -401,7 +408,11 @@ pub fn run() -> Result<ExitCode> {
             let task = Task::load(&project, &id)?;
             json!({ "delivery": delivery::record(&project, &task)?, "stage": "complete" })
         }
-        Action::Review { id, record, snapshot } => {
+        Action::Review {
+            id,
+            record,
+            snapshot,
+        } => {
             let _lock = Task::lock(&project, &id)?;
             let task = Task::load(&project, &id)?;
             let changed = verify::changed_files(&project, &task.base_revision)?;

@@ -63,15 +63,13 @@ impl Evidence {
     }
 
     pub fn check_passed(&self, name: &str) -> bool {
-        self.checks.iter().any(|check| check.name == name && check.passed())
+        self.checks
+            .iter()
+            .any(|check| check.name == name && check.passed())
     }
 
     pub fn passed(&self) -> bool {
-        !self.checks.is_empty()
-            && self
-                .checks
-                .iter()
-                .all(CheckResult::passed)
+        !self.checks.is_empty() && self.checks.iter().all(CheckResult::passed)
     }
 }
 
@@ -216,7 +214,8 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
     let (config, config_digest) = project.config()?;
     task.preserve_checks(&config)?;
     let approved_risk = task.route.mode == Mode::Deep && approval::matches(project, task)?;
-    if task.stage_with_approval(approved_risk) != "implement" || evidence.schema_version != 2
+    if task.stage_with_approval(approved_risk) != "implement"
+        || evidence.schema_version != 2
         || evidence.task_id != task.id
         || evidence.task_digest != task.digest()?
         || evidence.config_digest != config_digest
@@ -225,8 +224,15 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
     {
         return Err(StaleEvidence.into());
     }
-    ensure!(evidence.checks.is_empty() || evidence.checks.iter().map(|check| &check.name)
-        .eq(config.checks.iter().map(|check| &check.name)), "verification receipt does not cover the configured checks");
+    ensure!(
+        evidence.checks.is_empty()
+            || evidence
+                .checks
+                .iter()
+                .map(|check| &check.name)
+                .eq(config.checks.iter().map(|check| &check.name)),
+        "verification receipt does not cover the configured checks"
+    );
     Ok(Some(evidence))
 }
 
@@ -297,8 +303,13 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     let mut checks = Vec::new();
     for check in config.checks {
         let start = Instant::now();
-        let result = Command::new(&check.argv[0])
-            .args(&check.argv[1..])
+        let mut command = Command::new(&check.argv[0]);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let result = command.args(&check.argv[1..])
             .current_dir(&project.root)
             .env_clear()
             .envs(std::env::var_os("PATH").map(|path| ("PATH", path)))
@@ -351,18 +362,27 @@ fn wait_for_check(mut child: Child, timeout: Duration) -> (Status, Option<i32>) 
                 std::thread::sleep(Duration::from_millis(20));
                 continue;
             }
-            _ => {
-                let status = if started.elapsed() >= timeout {
-                    Status::TimedOut
-                } else {
-                    Status::Unavailable
-                };
+            Ok(None) => {
+                stop_timed_out_check(&mut child);
+                return (Status::TimedOut, None);
+            }
+            Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return (status, None);
+                return (Status::Unavailable, None);
             }
         }
     }
+}
+
+fn stop_timed_out_check(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(group) = libc::pid_t::try_from(child.id()) {
+        // This child was started as its own process group and is still unreaped.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn epoch() -> Result<u64> {

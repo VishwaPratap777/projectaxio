@@ -4,7 +4,8 @@ use clap::ValueEnum;
 use std::{fs, path::PathBuf};
 
 const SKILL: &str = include_str!("../assets/SKILL.md");
-const PREVIOUS_SKILL_DIGEST: &str = "c21b48e825abdc0f3b3f88323685840537bb469c3931560e1942478eb9297654";
+const PREVIOUS_SKILL_DIGEST: &str =
+    "c21b48e825abdc0f3b3f88323685840537bb469c3931560e1942478eb9297654";
 
 fn can_upgrade(content: &str) -> bool {
     digest(content.as_bytes()) == PREVIOUS_SKILL_DIGEST
@@ -47,7 +48,11 @@ pub fn install(project: &Project, host: Host) -> Result<Vec<PathBuf>> {
             if can_upgrade(&existing) {
                 atomic_write(&absolute, SKILL.as_bytes())?;
             } else {
-                ensure!(existing == SKILL, "existing skill differs: {}", path.display());
+                ensure!(
+                    existing == SKILL,
+                    "existing skill differs: {}",
+                    path.display()
+                );
             }
         }
     }

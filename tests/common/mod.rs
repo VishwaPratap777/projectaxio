@@ -89,7 +89,13 @@ impl Repo {
         }
         report.push_str(extra);
         self.write(".devflow/quality.toml", &report);
-        self.ok(&["review", id, "--record", ".devflow/quality.toml", "--snapshot",
-            review["quality"]["snapshot"].as_str().unwrap()])
+        self.ok(&[
+            "review",
+            id,
+            "--record",
+            ".devflow/quality.toml",
+            "--snapshot",
+            review["quality"]["snapshot"].as_str().unwrap(),
+        ])
     }
 }

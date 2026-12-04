@@ -36,6 +36,7 @@ pub struct Check {
 pub enum CheckCategory {
     #[default]
     General,
+    Functionality,
     ApiCompatibility,
     Migration,
     Rollback,

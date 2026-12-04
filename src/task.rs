@@ -69,7 +69,7 @@ impl Task {
             criterion_checks: BTreeMap::new(),
         };
         task.save(project)?;
-        temporary.keep();
+        let _ = temporary.keep();
         Ok(task)
     }
 
@@ -130,7 +130,9 @@ impl Task {
             && self.plan.as_deref().unwrap_or("").trim().is_empty()
         {
             "plan"
-        } else if self.kind == Kind::Bug && (self.root_cause.is_none() || self.root_cause_evidence.is_none()) {
+        } else if self.kind == Kind::Bug
+            && (self.root_cause.is_none() || self.root_cause_evidence.is_none())
+        {
             "debug"
         } else if self.route.mode == Mode::Deep && !approved {
             "human_review"
@@ -154,9 +156,15 @@ impl Task {
     }
 }
 
-
 fn check_digests(config: &Config) -> Result<BTreeMap<String, String>> {
-    config.checks.iter().map(|check| {
-        Ok((check.name.clone(), digest(&serde_json::to_vec(&(&check.argv, check.category))?)))
-    }).collect()
+    config
+        .checks
+        .iter()
+        .map(|check| {
+            Ok((
+                check.name.clone(),
+                digest(&serde_json::to_vec(&(&check.argv, check.category))?),
+            ))
+        })
+        .collect()
 }

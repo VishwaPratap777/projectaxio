@@ -29,6 +29,7 @@ Configure checks in `.devflow/config.toml`. For example:
 ```toml
 [[checks]]
 name = "diff check"
+category = "functionality"
 argv = ["git", "diff", "--check"]
 ```
 
@@ -50,7 +51,7 @@ Run `axiom checkpoint <id> <label>` before handing off a longer task. `axiom res
 
 ## Mandatory quality review
 
-Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
+Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Functionality must cite a check configured with `category = "functionality"` that exercises the expected behavior. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
 
 ```toml
 [aspects.functionality]

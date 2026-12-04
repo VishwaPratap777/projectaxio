@@ -6,12 +6,27 @@ use crate::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io::ErrorKind, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::ErrorKind,
+    path::{Path, PathBuf},
+};
 
 pub const ASPECTS: [&str; 13] = [
-    "functionality", "security", "performance", "reliability", "architecture",
-    "compatibility", "concurrency", "edge_cases", "error_handling", "dependencies",
-    "data_integrity", "maintainability", "test_integrity",
+    "functionality",
+    "security",
+    "performance",
+    "reliability",
+    "architecture",
+    "compatibility",
+    "concurrency",
+    "edge_cases",
+    "error_handling",
+    "dependencies",
+    "data_integrity",
+    "maintainability",
+    "test_integrity",
 ];
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -24,14 +39,29 @@ pub struct Anchor {
 
 impl Anchor {
     pub fn inspect(project: &Project, location: &str) -> Result<Self> {
-        let (path, line) = location.rsplit_once(':').context("expected a repository path and line, such as src/lib.rs:12")?;
-        let line: usize = line.parse().context("source line must be a positive integer")?;
-        ensure!(context::files(project)?.iter().any(|file| file == Path::new(path)),
-            "evidence must reference an eligible repository file: {path}");
+        let (path, line) = location
+            .rsplit_once(':')
+            .context("expected a repository path and line, such as src/lib.rs:12")?;
+        let line: usize = line
+            .parse()
+            .context("source line must be a positive integer")?;
+        ensure!(
+            context::files(project)?
+                .iter()
+                .any(|file| file == Path::new(path)),
+            "evidence must reference an eligible repository file: {path}"
+        );
         let source = context::source(project, Path::new(path))?
             .with_context(|| format!("cannot inspect source at {location}"))?;
-        ensure!(line > 0 && source.lines().nth(line - 1).is_some(), "source line does not exist: {location}");
-        Ok(Self { location: location.into(), revision: project.head()?, content_digest: digest(source.as_bytes()) })
+        ensure!(
+            line > 0 && source.lines().nth(line - 1).is_some(),
+            "source line does not exist: {location}"
+        );
+        Ok(Self {
+            location: location.into(),
+            revision: project.head()?,
+            content_digest: digest(source.as_bytes()),
+        })
     }
 }
 
@@ -50,7 +80,10 @@ impl Reference {
                 Anchor::inspect(project, location)?;
             }
             Self::Check { name } => {
-                ensure!(config.checks.iter().any(|check| &check.name == name), "unknown evidence check: {name}");
+                ensure!(
+                    config.checks.iter().any(|check| &check.name == name),
+                    "unknown evidence check: {name}"
+                );
             }
         }
         Ok(())
@@ -121,7 +154,11 @@ pub struct Coverage {
 }
 
 fn record_path(project: &Project, task: &Task) -> PathBuf {
-    project.state.join("tasks").join(&task.id).join("quality.json")
+    project
+        .state
+        .join("tasks")
+        .join(&task.id)
+        .join("quality.json")
 }
 
 fn read(project: &Project, task: &Task) -> Result<Option<RecordedReview>> {
@@ -135,7 +172,12 @@ fn read(project: &Project, task: &Task) -> Result<Option<RecordedReview>> {
 }
 
 fn snapshot(task: &Task, configuration: &str, worktree: &str) -> Result<String> {
-    Ok(digest(&serde_json::to_vec(&(1, task.digest()?, configuration, worktree))?))
+    Ok(digest(&serde_json::to_vec(&(
+        1,
+        task.digest()?,
+        configuration,
+        worktree,
+    ))?))
 }
 
 pub fn review_digest(project: &Project, task: &Task) -> Result<Option<String>> {
@@ -168,17 +210,39 @@ pub fn record(
     let (config, configuration) = project.config()?;
     let worktree = verify::fingerprint(project)?;
     let current = snapshot(task, &configuration, &worktree)?;
-    ensure!(current == expected_snapshot, "review snapshot is stale; inspect the current changes before recording");
+    ensure!(
+        current == expected_snapshot,
+        "review snapshot is stale; inspect the current changes before recording"
+    );
     let report: Report = toml::from_str(&fs::read_to_string(report_path)?)?;
     let previous = read(project, task)?;
     for (aspect, assessment) in &report.aspects {
-        ensure!(ASPECTS.contains(&aspect.as_str()), "unknown review aspect: {aspect}");
-        ensure!(!assessment.note.trim().is_empty(), "{aspect} needs an observed conclusion, reason, or limitation");
+        ensure!(
+            ASPECTS.contains(&aspect.as_str()),
+            "unknown review aspect: {aspect}"
+        );
+        ensure!(
+            !assessment.note.trim().is_empty(),
+            "{aspect} needs an observed conclusion, reason, or limitation"
+        );
         if assessment.outcome == Outcome::Checked {
-            ensure!(!assessment.evidence.is_empty(), "{aspect} needs supporting evidence");
+            ensure!(
+                !assessment.evidence.is_empty(),
+                "{aspect} needs supporting evidence"
+            );
             if aspect == "functionality" {
-                ensure!(assessment.evidence.iter().any(|item| matches!(item, Reference::Check { .. })),
-                    "functionality must cite an executable check");
+                ensure!(
+                    assessment
+                        .evidence
+                        .iter()
+                        .any(|reference| match reference {
+                            Reference::Check { name } => config.checks.iter().any(|check| {
+                                check.name == *name && check.category == CheckCategory::Functionality
+                            }),
+                            _ => false,
+                        }),
+                    "functionality must cite a configured functionality check"
+                );
             }
         }
         for reference in &assessment.evidence {
@@ -187,36 +251,69 @@ pub fn record(
     }
     if let Some(previous) = &previous {
         for (id, finding) in &previous.report.findings {
-            let updated = report.findings.get(id).with_context(|| format!("finding {id} cannot be removed; record a resolution"))?;
-            ensure!(updated.summary == finding.summary &&
-                serde_json::to_vec(&updated.evidence)? == serde_json::to_vec(&finding.evidence)?,
-                "original finding {id} cannot be rewritten");
+            let updated = report
+                .findings
+                .get(id)
+                .with_context(|| format!("finding {id} cannot be removed; record a resolution"))?;
+            ensure!(
+                updated.summary == finding.summary
+                    && serde_json::to_vec(&updated.evidence)?
+                        == serde_json::to_vec(&finding.evidence)?,
+                "original finding {id} cannot be rewritten"
+            );
         }
     }
     for (id, finding) in &report.findings {
-        ensure!(!id.trim().is_empty() && !finding.summary.trim().is_empty(), "findings need an ID and summary");
-        ensure!(!finding.evidence.is_empty(), "finding {id} needs supporting evidence");
-        if previous.as_ref().is_none_or(|review| !review.report.findings.contains_key(id)) {
+        ensure!(
+            !id.trim().is_empty() && !finding.summary.trim().is_empty(),
+            "findings need an ID and summary"
+        );
+        ensure!(
+            !finding.evidence.is_empty(),
+            "finding {id} needs supporting evidence"
+        );
+        if previous
+            .as_ref()
+            .is_none_or(|review| !review.report.findings.contains_key(id))
+        {
             for reference in &finding.evidence {
                 reference.validate(project, &config)?;
             }
         }
         if let Some(resolution) = &finding.resolution {
-            ensure!(!resolution.note.trim().is_empty() && !resolution.evidence.is_empty(), "resolution for {id} needs a correction and evidence");
+            ensure!(
+                !resolution.note.trim().is_empty() && !resolution.evidence.is_empty(),
+                "resolution for {id} needs a correction and evidence"
+            );
             for reference in &resolution.evidence {
                 reference.validate(project, &config)?;
             }
-            match (&resolution.regression_check, &resolution.no_regression_test_reason) {
-                (Some(name), None) => Reference::Check { name: name.clone() }.validate(project, &config)?,
+            match (
+                &resolution.regression_check,
+                &resolution.no_regression_test_reason,
+            ) {
+                (Some(name), None) => {
+                    Reference::Check { name: name.clone() }.validate(project, &config)?
+                }
                 (None, Some(reason)) if !reason.trim().is_empty() => {}
-                _ => bail!("resolution for {id} needs a regression check or a reason one is inapplicable"),
+                _ => bail!(
+                    "resolution for {id} needs a regression check or a reason one is inapplicable"
+                ),
             }
         }
     }
-    ensure!(verify::fingerprint(project)? == worktree && project.config()?.1 == configuration,
-        "worktree or configuration changed while recording the review");
-    let review = RecordedReview { snapshot: current, report };
-    atomic_write(&record_path(project, task), &serde_json::to_vec_pretty(&review)?)
+    ensure!(
+        verify::fingerprint(project)? == worktree && project.config()?.1 == configuration,
+        "worktree or configuration changed while recording the review"
+    );
+    let review = RecordedReview {
+        snapshot: current,
+        report,
+    };
+    atomic_write(
+        &record_path(project, task),
+        &serde_json::to_vec_pretty(&review)?,
+    )
 }
 
 pub fn coverage(
@@ -232,7 +329,11 @@ pub fn coverage(
     let mut blockers = Vec::new();
     let Some(review) = review else {
         blockers.push("record an evidence-backed review covering all required aspects".into());
-        return Ok(Coverage { snapshot, review_current: false, blockers });
+        return Ok(Coverage {
+            snapshot,
+            review_current: false,
+            blockers,
+        });
     };
     if review.snapshot != snapshot {
         blockers.push("review is stale; reassess the current worktree and configuration".into());
@@ -240,9 +341,17 @@ pub fn coverage(
     let mut required = required_aspects(categories);
     let changed = verify::changed_files(project, &task.base_revision)?;
     if changed.iter().any(|path| {
-        let name = path.file_name().and_then(|part| part.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|part| part.to_str())
+            .unwrap_or("");
         path.starts_with(".github/workflows")
-            || path.components().any(|part| matches!(part.as_os_str().to_str(), Some("tests" | "test" | "__tests__")))
+            || path.components().any(|part| {
+                matches!(
+                    part.as_os_str().to_str(),
+                    Some("tests" | "test" | "__tests__")
+                )
+            })
             || name.contains(".test.")
             || name.contains(".spec.")
             || name.starts_with("test_")
@@ -257,8 +366,17 @@ pub fn coverage(
                 Outcome::NotApplicable if required.contains(&aspect) => {
                     blockers.push(format!("{aspect} is required for this task"));
                 }
-                Outcome::Checked if evidence.is_some_and(|receipt| entry.evidence.iter().any(|reference| !reference.current(receipt))) => {
-                    blockers.push(format!("{aspect} lacks a current passing check cited in the review"));
+                Outcome::Checked
+                    if evidence.is_some_and(|receipt| {
+                        entry
+                            .evidence
+                            .iter()
+                            .any(|reference| !reference.current(receipt))
+                    }) =>
+                {
+                    blockers.push(format!(
+                        "{aspect} lacks a current passing check cited in the review"
+                    ));
                 }
                 _ => {}
             },
@@ -267,10 +385,22 @@ pub fn coverage(
     for (id, finding) in &review.report.findings {
         match &finding.resolution {
             None => blockers.push(format!("unresolved finding {id}: {}", finding.summary)),
-            Some(resolution) if evidence.is_some_and(|receipt| {
-                resolution.evidence.iter().any(|reference| !reference.current(receipt)) ||
-                    resolution.regression_check.as_ref().is_some_and(|name| !receipt.check_passed(name))
-            }) => blockers.push(format!("finding {id} needs passing correction and regression evidence")),
+            Some(resolution)
+                if evidence.is_some_and(|receipt| {
+                    resolution
+                        .evidence
+                        .iter()
+                        .any(|reference| !reference.current(receipt))
+                        || resolution
+                            .regression_check
+                            .as_ref()
+                            .is_some_and(|name| !receipt.check_passed(name))
+                }) =>
+            {
+                blockers.push(format!(
+                    "finding {id} needs passing correction and regression evidence"
+                ))
+            }
             Some(_) => {}
         }
     }
@@ -280,8 +410,14 @@ pub fn coverage(
         }
         let recorded = digest(&serde_json::to_vec(&review)?);
         if evidence.review_digest.as_deref() != Some(recorded.as_str()) {
-            blockers.push("rerun verification after recording the current review or corrections".into());
+            blockers.push(
+                "rerun verification after recording the current review or corrections".into(),
+            );
         }
     }
-    Ok(Coverage { review_current: review.snapshot == snapshot, snapshot, blockers })
+    Ok(Coverage {
+        review_current: review.snapshot == snapshot,
+        snapshot,
+        blockers,
+    })
 }

@@ -1,0 +1,37 @@
+# Axiom
+
+Axiom is a local engineering workflow CLI for Codex and Claude Code. It routes changes by risk, retrieves bounded source excerpts, and records the results of approved verification commands.
+
+This repository contains the first workflow slice. See [the implementation plan](plan.md) for later milestones.
+
+## Try the current workflow
+
+Build with Rust and install the binary on your PATH using `cargo install --path .`. In a Git project with an initial commit, run:
+
+```sh
+axiom init
+axiom install both
+```
+
+Start a fresh Codex or Claude Code session in that project. Invoke `$axiom` in Codex or `/axiom` in Claude Code and describe the task. Each uses the same binary and task files.
+
+You can also run the CLI directly:
+
+```sh
+axiom fix "Correct the documentation" --path README.md
+axiom specify <task-id> --criterion "README gives the correct command" --root-cause "The example was out of date"
+axiom context "example"
+axiom resume <task-id>
+```
+
+Configure checks in `.devflow/config.toml`. For example:
+
+```toml
+[[checks]]
+name = "diff check"
+argv = ["git", "diff", "--check"]
+```
+
+Once edits are ready, run `axiom verify <task-id>` to inspect the expected configuration digest. Review the configuration before supplying its digest to `axiom verify <task-id> --approve-config <digest>`. The digest ties the request to the command list you reviewed. Each check inherits the agent host's execution permissions. Axiom records observed exit status and timing and suppresses subprocess output in this version. Check results become stale when the task, configuration, or worktree fingerprint changes.
+
+High-risk tasks currently stop at human review. Syntax-aware indexing, human approval continuation, and provider token tracking are later work. The two skill installation paths are covered by the CLI integration tests. Live-host behavior must also pass the Phase 1 compatibility check.

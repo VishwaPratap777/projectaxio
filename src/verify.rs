@@ -150,6 +150,17 @@ fn evidence_path(project: &Project, task: &Task) -> PathBuf {
     project.state.join("evidence").join(format!("{}.json", task.id))
 }
 
+#[derive(Debug)]
+pub struct StaleEvidence;
+
+impl std::fmt::Display for StaleEvidence {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("verification evidence is stale")
+    }
+}
+
+impl std::error::Error for StaleEvidence {}
+
 pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
     let path = evidence_path(project, task);
     ensure_real_path(&path)?;
@@ -159,12 +170,12 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
         Err(error) => return Err(error.into()),
     };
     let (_, config_digest) = project.config()?;
-    ensure!(
-        evidence.schema_version == 1 && evidence.task_id == task.id &&
-        evidence.task_digest == task.digest()? && evidence.config_digest == config_digest &&
-        evidence.worktree_digest == fingerprint(project)?,
-        "verification evidence is stale"
-    );
+    if evidence.schema_version != 1 || evidence.task_id != task.id ||
+        evidence.task_digest != task.digest()? || evidence.config_digest != config_digest ||
+        evidence.worktree_digest != fingerprint(project)?
+    {
+        return Err(StaleEvidence.into());
+    }
     Ok(Some(evidence))
 }
 

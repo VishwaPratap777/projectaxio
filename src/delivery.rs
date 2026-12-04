@@ -37,8 +37,11 @@ pub fn current(project: &Project, task: &Task) -> Result<bool> {
     if delivery.task_id != task.id || delivery.task_digest != task.digest()? {
         return Ok(false);
     }
-    let Some(evidence) = verify::inspect(project, task).unwrap_or(None) else {
-        return Ok(false);
+    let evidence = match verify::inspect(project, task) {
+        Ok(Some(evidence)) => evidence,
+        Ok(None) => return Ok(false),
+        Err(error) if error.is::<verify::StaleEvidence>() => return Ok(false),
+        Err(error) => return Err(error),
     };
     Ok(delivery.verification_digest == digest(&serde_json::to_vec(&evidence)?)
         && evidence.acceptance_verified(task))

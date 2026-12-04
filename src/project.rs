@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{fs, io::Write, path::{Path, PathBuf}, process::{Command, Output}};
 use tempfile::NamedTempFile;
@@ -22,6 +22,19 @@ pub struct Check {
     pub argv: Vec<String>,
     #[serde(default = "default_timeout_seconds")]
     pub timeout_seconds: u64,
+    #[serde(default)]
+    pub category: CheckCategory,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckCategory {
+    #[default]
+    General,
+    ApiCompatibility,
+    Migration,
+    Rollback,
+    Security,
 }
 
 fn default_timeout_seconds() -> u64 {

@@ -38,6 +38,8 @@ pub struct Evidence {
     pub task_id: String,
     pub task_digest: String,
     pub config_digest: String,
+    #[serde(default)]
+    pub revision: String,
     pub worktree_digest: String,
     pub started_at: u64,
     pub finished_at: u64,
@@ -172,7 +174,7 @@ pub fn inspect(project: &Project, task: &Task) -> Result<Option<Evidence>> {
     let (_, config_digest) = project.config()?;
     if evidence.schema_version != 1 || evidence.task_id != task.id ||
         evidence.task_digest != task.digest()? || evidence.config_digest != config_digest ||
-        evidence.worktree_digest != fingerprint(project)?
+        evidence.revision != project.head()? || evidence.worktree_digest != fingerprint(project)?
     {
         return Err(StaleEvidence.into());
     }
@@ -205,6 +207,7 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
         ensure!(config.checks.iter().any(|check| check.category == category),
             "no verification command is configured for the {category:?} gate");
     }
+    let revision = project.head()?;
     let worktree_digest = fingerprint(project)?;
     let task_digest = task.digest()?;
     let started_at = epoch()?;
@@ -212,7 +215,7 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
     let path = evidence_path(project, task);
     let unavailable = Evidence {
         schema_version: 1, task_id: task.id.clone(), task_digest: task_digest.clone(),
-        config_digest: config_digest.clone(), worktree_digest: worktree_digest.clone(),
+        config_digest: config_digest.clone(), revision: revision.clone(), worktree_digest: worktree_digest.clone(),
         started_at, finished_at: started_at, checks: Vec::new(),
     };
     atomic_write(&path, &serde_json::to_vec_pretty(&unavailable)?)?;
@@ -244,7 +247,7 @@ pub fn run(project: &Project, task: &Task, approved: &str) -> Result<Evidence> {
         worktree_digest == fingerprint(project)? && config_digest == digest(&config_after),
         "task, worktree, or configuration changed while checks ran");
     let evidence = Evidence {
-        schema_version: 1, task_id: task.id.clone(), task_digest, config_digest, worktree_digest,
+        schema_version: 1, task_id: task.id.clone(), task_digest, config_digest, revision, worktree_digest,
         started_at, finished_at: epoch()?, checks,
     };
     atomic_write(&path, &serde_json::to_vec_pretty(&evidence)?)?;

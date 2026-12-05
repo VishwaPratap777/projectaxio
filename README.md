@@ -14,6 +14,16 @@ Axiom used **62.3–62.9% fewer workflow-context tokens than Superpowers**. Supe
 
 The benchmark balanced tool order across 12 fresh runs per tool and case on one Ubuntu runner. A prepared patch kept the code change identical across tools. Axiom ran its CLI completion gate, OpenSpec validated and archived its spec artifacts, and the Superpowers replay followed its bootstrap, systematic debugging, test-driven development, and verification instructions using Git and the regression tests. Timing covers instruction loading through verification or archive and excludes setup, installation, and model execution. Counts use `o200k_base` and include selected instructions, normalized CLI output, and each authored document once. Provider-reported usage and costs remain unmeasured. [Benchmark source](benchmarks/tiny_fix.py) · [Verified CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47323617582) · [Superpowers 7.0.2](https://github.com/obra/superpowers/tree/v7.0.2)
 
+## Todo app benchmark
+
+The [todo app](benchmarks/todo/app/) adds, completes, reopens, filters, and deletes tasks. It saves them in the browser and runs without runtime packages. To try it locally from this repository, run `python3 -m http.server 8000 --directory benchmarks/todo/app` and open `http://localhost:8000`.
+
+![Todo app benchmark. Axiom Standard used 2,719 context tokens and took 1.192 seconds at the median. Superpowers used 15,387 tokens and took 1.047 seconds. OpenSpec used 17,257 tokens and took 2.724 seconds. Each passed all six runs.](assets/todo-benchmark.webp)
+
+For this feature replay, Axiom used **82.3% fewer workflow-context tokens than Superpowers** and **84.2% fewer than OpenSpec**. Superpowers had the shortest median local runtime. All three workflows passed **6/6 replays** with identical application files. Chromium checked task actions, blank input, literal markup, mobile layout, keyboard focus, reload persistence, and recovery from invalid saved JSON.
+
+Each run began at the same starter commit, reproduced the missing UI, and applied the same prepared implementation. Axiom ran its Standard workflow and completion gate. OpenSpec proposed, validated, and archived the feature. The Superpowers replay used selected planning, TDD, and verification skills. We measured local elapsed time and `o200k_base` workflow-context tokens. Setup, live model calls, interactive approvals, and delegated review were outside the replay. [Benchmark source](benchmarks/todo_feature.py) · [Browser tests](benchmarks/todo/browser-check.cjs) · [Verified CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47518990117)
+
 ## Try the current workflow
 
 Build with Rust and install the binary on your PATH using `cargo install --path .`. In a Git project with an initial commit, run:

@@ -1,0 +1,40 @@
+name: Todo feature benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'benchmarks/todo/**'
+      - 'benchmarks/todo_feature.py'
+      - 'benchmarks/tiny_fix.py'
+      - '.github/workflows/todo-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: cargo build --locked
+      - name: Install pinned benchmark tools
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/todo-benchmark-python"
+          "${RUNNER_TEMP}/todo-benchmark-python/bin/pip" install 'tiktoken==0.12.0'
+          npm install --prefix "${RUNNER_TEMP}/todo-benchmark-node" '@fission-ai/openspec@2.3.0' 'playwright@1.56.1'
+          "${RUNNER_TEMP}/todo-benchmark-node/node_modules/.bin/playwright" install --with-deps chromium
+          git clone --quiet --depth 1 --branch v7.0.2 https://github.com/obra/superpowers.git "${RUNNER_TEMP}/todo-benchmark-superpowers"
+      - name: Verify and compare the todo implementation
+        run: |
+          "${RUNNER_TEMP}/todo-benchmark-python/bin/python" -B benchmarks/todo_feature.py \
+            --axiom target/debug/axiom \
+            --openspec "${RUNNER_TEMP}/todo-benchmark-node/node_modules/.bin/openspec" \
+            --superpowers "${RUNNER_TEMP}/todo-benchmark-superpowers" \
+            --playwright "${RUNNER_TEMP}/todo-benchmark-node/node_modules/playwright"

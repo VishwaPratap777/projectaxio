@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#18221e">
+  <title>Todo</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Todo</h1>
+      <p id="summary" aria-live="polite"></p>
+    </header>
+    <form id="todo-form">
+      <label for="task">New task</label>
+      <div class="add">
+        <input id="task" name="task" type="text" maxlength="160" placeholder="What needs doing?" required>
+        <button type="submit">Add task</button>
+      </div>
+    </form>
+    <div class="filters" role="group" aria-label="Filter tasks">
+      <button type="button" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" data-filter="active" aria-pressed="false">Active</button>
+      <button type="button" data-filter="completed" aria-pressed="false">Completed</button>
+    </div>
+    <p id="empty">No tasks yet.</p>
+    <ul id="tasks" aria-label="Tasks"></ul>
+    <p id="storage-message" role="status" hidden></p>
+  </main>
+</body>
+</html>

@@ -104,8 +104,8 @@ def axiom_workflow(replay, cli, check):
         f'argv = {json.dumps(check)}\n'
     ))
 
-    def run(*args, **kwargs):
-        return json.loads(replay.run(cli, *args, record=True, **kwargs).stdout)["result"]
+    def run(*args, expected=0):
+        return json.loads(replay.run(cli, *args, record=True, expected=expected).stdout)["result"]
 
     def guide(stage):
         replay.instructions.append(replay.run(cli, "guide", stage).stdout)

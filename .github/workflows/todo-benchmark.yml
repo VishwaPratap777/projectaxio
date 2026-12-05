@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   replay:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +31,9 @@ jobs:
           npm install --prefix "${RUNNER_TEMP}/todo-benchmark-node" '@fission-ai/openspec@2.3.0' 'playwright@1.56.1'
           "${RUNNER_TEMP}/todo-benchmark-node/node_modules/.bin/playwright" install --with-deps chromium
           git clone --quiet --depth 1 --branch v7.0.2 https://github.com/obra/superpowers.git "${RUNNER_TEMP}/todo-benchmark-superpowers"
+      - name: Smoke test the committed app in Chromium
+        working-directory: benchmarks/todo/app
+        run: node ../browser-check.cjs "${RUNNER_TEMP}/todo-benchmark-node/node_modules/playwright"
       - name: Verify and compare the todo implementation
         run: |
           "${RUNNER_TEMP}/todo-benchmark-python/bin/python" -B benchmarks/todo_feature.py \

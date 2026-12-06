@@ -1,0 +1,12 @@
+{
+  "agent_image": "REPLACE_WITH_PINNED_AGENT_IMAGE",
+  "judge_image": "REPLACE_WITH_PINNED_JUDGE_IMAGE",
+  "model": "REPLACE_WITH_MODEL_SNAPSHOT",
+  "reasoning_effort": "medium",
+  "provider_network": "REPLACE_WITH_EGRESS_RESTRICTED_DOCKER_NETWORK",
+  "provider_budget_control_confirmed": false,
+  "repeats": 4,
+  "timeout_seconds": 900,
+  "rates_per_million": {"input": "1.25", "cached": "0.13", "output": "7.50"},
+  "rate_note": "Example only; replace with approved model and tier rates. No cache-write or other charges included."
+}

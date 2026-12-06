@@ -1,0 +1,9 @@
+# Supply an immutable node image reference, e.g. node:22-bookworm@sha256:...
+ARG NODE_IMAGE
+FROM ${NODE_IMAGE}
+ARG CODEX_VERSION
+RUN test -n "$CODEX_VERSION" && npm install -g "@openai/codex@$CODEX_VERSION" @fission-ai/openspec@2.3.0 && openspec --version && codex --version
+COPY axiom /usr/local/bin/axiom
+COPY superpowers-skills /opt/superpowers/skills
+ENV OPENSPEC_TELEMETRY=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null CODEX_HOME=/root/.codex
+WORKDIR /work

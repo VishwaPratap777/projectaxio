@@ -1,100 +1,127 @@
-![Axiom — Less context. Better code.](assets/axiom-banner.webp)
+<div align="center">
+  <img src="assets/axiom-banner.webp" alt="Axiom. Less context. Better code." width="900">
+</div>
 
-Axiom is a local engineering framework for Codex and Claude Code. It adapts the workflow to each task, pulls in relevant code, and records what was verified.
+# Axiom
 
-This repository contains the first workflow slice. See [the implementation plan](plan.md) for later milestones.
+Axiom gives Codex and Claude Code a local workflow for shipping verifiable changes. It keeps source context focused, records what a change must prove, and ties completion to checks and review evidence for the current worktree.
 
-## Tiny-fix benchmark
+[Get started](#get-started) · [From task to delivery](#from-task-to-delivery) · [Benchmarks](#benchmarks) · [Command map](#command-map) · [Roadmap](plan.md)
 
-We compared Axiom Fast, Superpowers 7.0.2, and OpenSpec 2.3.0 Core on three one-line fixes covering exact capacity, whitespace in display labels, and an explicit zero retry delay. Each tool started from the same commit for a given case and had to produce the exact expected source diff.
+## Get started
 
-![Three-fix benchmark. Axiom used 2,733–2,782 workflow-context tokens and took 196–199 ms at the median. Superpowers used 7,364–7,383 tokens and took 109–115 ms. OpenSpec used 17,184–17,234 tokens and took 1,694–1,784 ms. All three passed 36 of 36 replays.](assets/axiom-benchmark.webp)
+Build the CLI from a checkout with Git and a Rust toolchain. The manifest declares Rust 1.89 as its minimum.
 
-Axiom used **62.3–62.9% fewer workflow-context tokens than Superpowers**. Superpowers had the shortest median local runtime at **109–115 ms**, followed by Axiom at **196–199 ms** and OpenSpec at **1,694–1,784 ms**. Superpowers used **7 top-level commands** and created **no task documents** per replay. Axiom used **14 commands** and created **one review document**, while OpenSpec used **12 commands** and created **four task documents**. Each tool passed **36/36 replays**.
+```sh
+git clone https://github.com/shashwatraajsingh/Axiom.git
+cd Axiom
+cargo install --locked --path .
+```
 
-The benchmark balanced tool order across 12 fresh runs per tool and case on one Ubuntu runner. A prepared patch kept the code change identical across tools. Axiom ran its CLI completion gate, OpenSpec validated and archived its spec artifacts, and the Superpowers replay followed its bootstrap, systematic debugging, test-driven development, and verification instructions using Git and the regression tests. Timing covers instruction loading through verification or archive and excludes setup, installation, and model execution. Counts use `o200k_base` and include selected instructions, normalized CLI output, and each authored document once. Provider-reported usage and costs remain unmeasured. [Benchmark source](benchmarks/tiny_fix.py) · [Verified CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47323617582) · [Superpowers 7.0.2](https://github.com/obra/superpowers/tree/v7.0.2)
-
-## Todo app benchmark
-
-The [todo app](benchmarks/todo/app/) adds, completes, reopens, filters, and deletes tasks. It saves them in the browser and runs without runtime packages. To try it locally from this repository, run `python3 -m http.server 8000 --directory benchmarks/todo/app` and open `http://localhost:8000`.
-
-![Todo app benchmark. Axiom Standard used 2,719 context tokens and took 1.192 seconds at the median. Superpowers used 15,387 tokens and took 1.047 seconds. OpenSpec used 17,257 tokens and took 2.724 seconds. Each passed all six runs.](assets/todo-benchmark.webp)
-
-For this feature replay, Axiom used **82.3% fewer workflow-context tokens than Superpowers** and **84.2% fewer than OpenSpec**. Superpowers had the shortest median local runtime. All three workflows passed **6/6 replays** with identical application files. Chromium checked task actions, blank input, literal markup, mobile layout, keyboard focus, reload persistence, and recovery from invalid saved JSON.
-
-Each run began at the same starter commit, reproduced the missing UI, and applied the same prepared implementation. Axiom ran its Standard workflow and completion gate. OpenSpec proposed, validated, and archived the feature. The Superpowers replay used selected planning, TDD, and verification skills. We measured local elapsed time and `o200k_base` workflow-context tokens. Setup, live model calls, interactive approvals, and delegated review were outside the replay. [Benchmark source](benchmarks/todo_feature.py) · [Browser tests](benchmarks/todo/browser-check.cjs) · [Verified CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47518990117)
-
-## Try the current workflow
-
-Build with Rust and install the binary on your PATH using `cargo install --path .`. In a Git project with an initial commit, run:
+In the Git repository where you want to work, make sure there is an initial commit and `axiom` is on your `PATH`. Then set up the project and install the skills.
 
 ```sh
 axiom init
 axiom install both
 ```
 
-Start a fresh Codex or Claude Code session in that project. Invoke `$axiom` in Codex or `/axiom` in Claude Code and describe the task. Each uses the same binary and task files.
+Start a fresh session in that repository. Use **`$axiom` in Codex** or **`/axiom` in Claude Code**, then describe the change. For a single host, use `axiom install codex` or `axiom install claude`. Both hosts share the Rust CLI and task state under `.devflow/`.
 
-You can also run the CLI directly:
+## From task to delivery
 
-```sh
-axiom fix "Correct the documentation" --path README.md
-axiom specify <task-id> --criterion "README gives the correct command" --root-cause "The example was out of date" --root-cause-source README.md:12
-axiom context "example"
-axiom resume <task-id>
-```
+| Mode | What happens |
+| --- | --- |
+| **Fast** | A routine fix starts with an observable requirement and a root cause backed by a source or test reference. |
+| **Standard** | A feature adds an implementation plan and maps its acceptance criteria to checks. |
+| **Deep** | Detected high-risk work adds human approval tied to the task digest and explicit scope. Applicable risk gates can require security, API compatibility, migration, or rollback checks. |
 
-Configure checks in `.devflow/config.toml`. For example:
+The coding agent edits the files. Axiom uses the task summary and declared paths to choose a mode, budgets the context it retrieves, and checks the resulting diff against the recorded scope. All three implementation modes use the same delivery gate.
+
+### Walk through a small change
+
+Suppose the README needs to show the project initialization command. In `.devflow/config.toml`, replace the initial `checks = []` with a functionality check that can verify the exact requirement.
 
 ```toml
 [[checks]]
-name = "documentation test"
+name = "init example"
 category = "functionality"
 argv = ["grep", "-Fx", "axiom init", "README.md"]
 ```
 
-Map the first acceptance criterion to a check with `axiom specify <task-id> --criterion-check "1=documentation test"` when that check actually proves the criterion. The CLI reports check results and mapped acceptance separately. Projects with an existing task should keep its baseline commands intact and add a new functionality check when needed.
+Open a task. Copy the returned task ID into `task` before running the remaining commands.
 
-Once edits are ready, run `axiom verify <task-id>` to inspect the expected configuration digest. Review the configuration before supplying its digest to `axiom verify <task-id> --approve-config <digest>`. The digest ties the request to the command list you reviewed. Each check inherits the agent host's execution permissions. Axiom records observed exit status and timing and suppresses subprocess output in this version. Check results become stale when the task, configuration, or worktree fingerprint changes.
+```sh
+axiom build "Document project initialization" --path README.md \
+  --criterion "The README shows axiom init on its own line" \
+  --plan "Add the command to the quick start and check the exact line"
+```
 
-High-risk tasks stop at human review. The reviewer can authorize the exact task and scope with `axiom approve-risk <task-id> <task-digest>`, using the digest shown in task output. Keep this command behind a human approval boundary in your agent host. The CLI binds the receipt to the reviewed content. API, migration, rollback, and security gates use check categories in the TOML configuration. Provider totals can be imported manually. The two skill installation paths are covered by the CLI integration tests. Live-host behavior must also pass the Phase 1 compatibility check.
+```sh
+axiom specify "$task" --criterion-check "1=init example"
+axiom context "initialization" --task "$task"
+```
 
-## Source context and project memory
-
-Use `axiom context <query> --task <id>` for a compact text packet with a budget selected from the task mode. Use `axiom symbol <name>` for Rust, TypeScript, or TSX definitions and candidate calls. The calls are matched by syntax and spelling. Use `axiom index --search <phrase>` to find files in other languages through SQLite full-text search.
-
-Save durable findings with `axiom remember <topic> <note> <source>`. The source must match a committed file. `axiom memory <query>` marks notes stale when their source content changes. `axiom stats <id>` shows retrieval sizes and rough token estimates. Use `axiom record-usage` for totals reported by the selected agent when available.
-
-## Handoff and delivery
-
-Run `axiom checkpoint <id> <label>` before handing off a longer task. `axiom resume <id> --checkpoint <label>` compares the checkpoint with the current revision and task. Export the current Markdown specification with `axiom spec <id>`.
-
-## Mandatory quality review
-
-Run `axiom review <id>` to get the aspect list and snapshot digest. Write a TOML report under `.devflow/` or outside the worktree. Record every listed aspect using `checked`, `not_applicable`, or `blocked`. For each checked aspect, cite evidence matching the observed conclusion. Functionality must cite a check configured with `category = "functionality"` that exercises the expected behavior. Keep the report below 256 KiB. Give a task-specific reason for an inapplicable aspect and a concrete limitation for a blocked one. Applicable risk gates, functionality, and test integrity when test or CI paths changed require a checked assessment.
+After editing, run `axiom review "$task"` to get the required aspects and the review snapshot. Record each aspect in a TOML report under `.devflow/` or outside the worktree. A `checked` aspect needs evidence, `not_applicable` needs a task-specific reason, and `blocked` needs the concrete limitation. The functionality entry for this example looks like this.
 
 ```toml
 [aspects.functionality]
 outcome = "checked"
-note = "The configured documentation test passed"
-evidence = [{ kind = "check", name = "documentation test" }]
-
-[aspects.concurrency]
-outcome = "not_applicable"
-note = "The patch only changes static README text"
-
-[findings.install-example]
-summary = "The example omits the required argument"
-evidence = [{ kind = "source", location = "README.md:12" }]
-
-[findings.install-example.resolution]
-note = "Restored the argument and added a regression check"
-evidence = [{ kind = "source", location = "README.md:12" }]
-regression_check = "documentation test"
+note = "The init example check matches the required command line"
+evidence = [{ kind = "check", name = "init example" }]
 ```
 
-Use `kind = "documentation"` with a local `location = "path:line"` for inspected documentation. A resolution can use `no_regression_test_reason` with a concrete explanation when a regression test is inapplicable. Keep the original finding and its evidence in later reports. Omit its resolution while the defect is open.
+Use `axiom guide review` for review instructions. Record defects with evidence, keep their original IDs when resolving them, and cite a regression check or explain why one is inapplicable. Each report needs an entry for every aspect listed by `axiom review`.
 
-Record the report with `axiom review <id> --record <report.toml> --snapshot <digest>`. Then rerun `axiom verify <id> --approve-config <digest>` using the reviewed configuration digest. Axiom validates evidence references, check results, scope, and snapshot freshness. It relies on the reviewer to assess whether a source or check supports a claim and to identify all applicable aspects. Keep that review and configuration approval within your agent host’s trust boundary. Report external verification blockers explicitly.
+Once the report is ready, set `review_snapshot` to the snapshot from `axiom review`. Run `axiom verify "$task"` to obtain the configuration digest for pending or stale checks. Inspect the configured commands before setting `config_digest` to the reviewed value.
 
-Run `axiom complete <id>` when verification returns `delivery_ready: true`. Use `axiom install both` to upgrade the previous bundled entrypoints, and `axiom guide <stage>` to load details on demand.
+```sh
+axiom review "$task" --record .devflow/review.toml --snapshot "$review_snapshot"
+axiom verify "$task" --approve-config "$config_digest"
+```
+
+Run `axiom complete "$task"` when verification reports `delivery_ready: true`. Passing commands alone can leave acceptance criteria or review findings unresolved. If the task, configuration, worktree, or review changes, refresh the affected review and rerun verification. The reviewer judges whether evidence actually supports each conclusion.
+
+For a Deep task, the human reviewer uses `axiom approve-risk "$task" "$task_digest"` after inspecting the plan and scope. The task digest, review snapshot, and check-configuration digest serve different purposes. Check execution follows the agent host's permissions.
+
+## Benchmarks
+
+Both benchmarks replayed prepared changes using **Axiom**, **Superpowers 7.0.2**, and **OpenSpec 2.3.0 Core**. Each tool received the same starting commit and expected source change for a case. The counts use `o200k_base` over selected instructions, normalized CLI output, and authored workflow documents. Runtime covers local workflow execution. Live model time, provider token usage, cost, and independent coding success were outside these runs.
+
+### Three tiny fixes
+
+The cases test an exact-capacity boundary, whitespace normalization, and an explicit zero retry delay. All three tools passed **36/36** replays. Axiom used **2,733–2,782** workflow-context tokens per case, **62.3–62.9% fewer** than Superpowers and **83.9–84.1% fewer** than OpenSpec. Superpowers had the shortest local median across the three cases.
+
+![Three bug-fix cases with per-tool local median runtime, workflow-context tokens, and verified replay counts](assets/axiom-benchmark.webp)
+
+[Replay script](benchmarks/tiny_fix.py) · [CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47323617582)
+
+### A browser todo app
+
+The app adds, completes, reopens, filters, and deletes tasks, with local browser storage. All three tools passed **6/6** Chromium replays with identical app files. Axiom used **2,719** workflow-context tokens, compared with **15,387** for Superpowers and **17,257** for OpenSpec. The respective local medians were **1.192 s**, **1.047 s**, and **2.724 s**.
+
+![Todo app benchmark showing each tool’s local runtime, workflow-context tokens, commands, documents, and six passing runs](assets/todo-benchmark.webp)
+
+To try the sample, serve it from this checkout with `python3 -m http.server 8000 --directory benchmarks/todo/app`. Open the local app at [localhost](http://localhost:8000).
+
+[App source](benchmarks/todo/app/) · [Browser checks](benchmarks/todo/browser-check.cjs) · [Replay script](benchmarks/todo_feature.py) · [CI run and raw samples](https://github.com/shashwatraajsingh/Axiom/actions/runs/47518990117)
+
+## Command map
+
+Run `axiom --help` for the full list and `axiom <command> --help` for arguments.
+
+| I want to… | Commands |
+| --- | --- |
+| Start a task | `axiom fix`, `axiom build`, `axiom plan` |
+| Record requirements or export a spec | `axiom specify`, `axiom spec` |
+| Find source | `axiom context`, `axiom symbol`, `axiom index --search` |
+| Review, verify, and deliver | `axiom review`, `axiom verify`, `axiom approve-risk`, `axiom complete` |
+| Save project knowledge or hand off work | `axiom remember`, `axiom memory`, `axiom checkpoint`, `axiom resume` |
+| Inspect usage or troubleshoot setup | `axiom stats`, `axiom record-usage`, `axiom doctor`, `axiom guide` |
+
+`axiom symbol` returns Rust, TypeScript, and TSX definitions with syntactic candidate call sites. For other languages, use text search. Memory notes cite committed project files and are flagged when their source changes. `axiom stats` distinguishes context estimates from any provider totals imported via `axiom record-usage`.
+
+## Project status
+
+Axiom implements the first workflow slice. Integration tests exercise both skill installation paths. End-to-end host compatibility and measured model usage are separate milestones. The live-agent benchmark directory describes the proposed evaluation and setup. When reporting a problem, include the agent host, the command, a minimal reproduction, and relevant verification output.
+
+[Implementation plan](plan.md) · [Live-agent benchmark proposal](https://github.com/shashwatraajsingh/Axiom/blob/main/benchmarks/live/README.md) · [Report an issue](https://github.com/shashwatraajsingh/Axiom/issues)

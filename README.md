@@ -1,5 +1,14 @@
 <div align="center">
-  <img src="assets/axiom-banner.webp" alt="Axiom. Less context. Better code." width="900">
+  <img src="assets/axiom-readme-banner.png" alt="Axiom. Less context. Better code." width="900">
+</div>
+
+<div align="center">
+
+[![Axiom CLI version 0.1.0](https://img.shields.io/badge/Axiom_CLI-0.1.0-4059a0)](Cargo.toml)
+[![Minimum Rust version 1.89](https://img.shields.io/badge/Rust-1.89%2B-dea584?logo=rust)](Cargo.toml)
+[![Rust CI status](https://github.com/shashwatraajsingh/Axiom/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/shashwatraajsingh/Axiom/actions/workflows/ci.yml)
+[![Agent integrations: Codex and Claude Code](https://img.shields.io/badge/Agents-Codex_%26_Claude_Code-515a71)](#get-started)
+
 </div>
 
 # Axiom

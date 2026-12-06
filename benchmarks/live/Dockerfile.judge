@@ -1,0 +1,6 @@
+ARG PLAYWRIGHT_IMAGE
+FROM ${PLAYWRIGHT_IMAGE}
+WORKDIR /opt/judge
+RUN npm install --save-exact playwright@1.56.1
+COPY judge.cjs /opt/judge/judge.cjs
+WORKDIR /work

@@ -38,10 +38,8 @@ pub fn record(project: &Project, task: &Task, reviewed_digest: String) -> Result
         "approval does not match the current plan and scope"
     );
     let receipt = Receipt {
-    let receipt = Receipt {
         task_digest: reviewed_digest,
     };
-    atomic_write(&path(project, task), &serde_json::to_vec_pretty(&receipt)?)
     atomic_write(&path(project, task), &serde_json::to_vec_pretty(&receipt)?)
 }
 
@@ -51,8 +49,6 @@ pub fn matches(project: &Project, task: &Task) -> Result<bool> {
     match fs::read(approval) {
         Ok(bytes) => {
             let receipt: Receipt = serde_json::from_slice(&bytes)?;
-            let receipt: Receipt = serde_json::from_slice(&bytes)?;
-            Ok(receipt.task_digest == task.digest()?)
             Ok(receipt.task_digest == task.digest()?)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),

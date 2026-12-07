@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101d2d">
+    <meta name="description" content="Axiom gives coding agents a focused local workflow for shipping verifiable changes. Less context. Better code.">
+    <meta property="og:title" content="Axiom — Less context. Better code.">
+    <meta property="og:description" content="A local engineering workflow for coding agents. Focused context, clear scope, and proof behind every delivery.">
+    <meta property="og:type" content="website">
+    <title>Axiom — Less context. Better code.</title>
+    <link rel="preload" as="image" href="mark.svg?v=2">
+    <link rel="preload" href="fonts/MangoGrotesque-VF.ttf" as="font" type="font/ttf" crossorigin>
+    <link rel="icon" href="mark.svg?v=2" type="image/svg+xml">
+    <script>
+      if (!location.hash && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        document.documentElement.classList.add("intro-active");
+        // Release the page even if the deferred site script fails to load.
+        setTimeout(() => document.documentElement.classList.remove("intro-active"), 8000);
+      }
+    </script>
+    <link rel="stylesheet" href="styles.css?v=footer-tint">
+    <noscript><style>.toolkit { --silk: url("toolkit-silk.webp"); }</style></noscript>
+    <script src="vendor/lenis.min.js" defer></script>
+    <script src="script.js?v=wheel-65" defer></script>
+  </head>
+  <body id="top">
+    <div class="intro-curtain" aria-hidden="true" data-lenis-prevent>
+      <div class="intro-cloth"></div>
+      <div class="intro-logo"><div class="intro-metal"><span class="intro-sheen"></span></div></div>
+    </div>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="film-grain" aria-hidden="true"></div>
+    <header class="site-header" data-header>
+      <a class="wordmark" href="#top" aria-label="Axiom home">
+        <span class="wordmark-mark" aria-hidden="true"></span>
+        <span>axiom<span class="wordmark-period">.</span></span>
+      </a>
+      <nav class="main-nav" id="main-nav" aria-label="Main navigation">
+        <a href="#why">Why Axiom</a>
+        <a href="#workflow">Workflow</a>
+        <a href="#evidence">Evidence</a>
+      </nav>
+      <a class="header-cta" href="https://github.com/shashwatraajsingh/Axiom"><span>Get Axiom</span><span class="cta-arrow" aria-hidden="true">↗</span></a>
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="main-nav" aria-label="Open navigation">
+        <span></span><span></span>
+      </button>
+    </header>
+
+    <main id="main">
+      <section class="hero" aria-labelledby="hero-title" data-header-theme="dark">
+        <div class="hero-scene" data-parallax="0.035" aria-hidden="true">
+          <picture>
+            <source media="(max-aspect-ratio: 4/5)" srcset="hero-glass-portrait.webp?v=lossless">
+            <img class="hero-wallpaper" src="hero-glass.webp?v=lossless" width="1672" height="941" alt="" fetchpriority="high">
+          </picture>
+        </div>
+        <div class="hero-copy">
+          <h1 id="hero-title" class="reveal heading-parallax" data-split-text="Less context. Better code." data-parallax-heading><span class="hero-line">Less context.</span><span class="hero-line">Better code.</span></h1>
+        </div>
+      </section>
+
+      <section class="story" id="why" aria-labelledby="intro-title" data-header-theme="light">
+        <span class="workflow-anchor" id="workflow" aria-hidden="true"></span>
+        <span class="workflow-anchor" id="proof-panel" aria-hidden="true"></span>
+        <div class="story-viewport">
+          <div class="story-track">
+            <div class="story-panel story-opening">
+              <h2 id="intro-title" aria-label="A clear path from request to ready.">
+                <span class="story-line"><span>A <span class="story-outline">clear</span> path from</span></span>
+                <span class="story-line"><span>request to <em>ready.</em></span></span>
+              </h2>
+            </div>
+            <div class="story-workflow">
+              <article class="story-panel" aria-labelledby="scope-title">
+                <span class="story-watermark watermark-start" aria-hidden="true">AXI</span>
+                <div class="story-detail">
+                  <div class="story-copy">
+                    <h3 id="scope-title">Give the task<br>a clear <em>scope</em>.</h3>
+                    <p>A small fix can start with a few relevant lines of code. For a feature, record the paths it should touch and how you will check the result. Axiom helps the agent find the definitions and call sites it needs within a fixed context budget.</p>
+                  </div>
+                  <div class="step-visual mode-visual">
+                    <div class="mode-top"><span>WORKFLOW ROUTE</span><span>01 — 03</span></div>
+                    <div class="mode-row"><span class="mode-dot fast"></span><span>Fast</span><i>targeted fix</i><b>→</b></div>
+                    <div class="mode-row active"><span class="mode-dot standard"></span><span>Standard</span><i>scoped feature</i><b>→</b></div>
+                    <div class="mode-row"><span class="mode-dot deep"></span><span>Deep</span><i>high-risk change</i><b>→</b></div>
+                    <div class="mode-foot"><span>ROUTED BY SIGNAL</span><span class="mode-pulse"></span></div>
+                  </div>
+                </div>
+              </article>
+              <article class="story-panel" aria-labelledby="proof-title">
+                <span class="story-watermark watermark-end" aria-hidden="true">OM</span>
+                <div class="story-detail">
+                  <div class="story-copy">
+                    <h3 id="proof-title">Show why it is<br>ready to <em>merge</em>.</h3>
+                    <p>Run the checks your project already uses and match each acceptance criterion to a result. Axiom ties that evidence to the current worktree, so a reviewer can see which checks need to run again after a change.</p>
+                  </div>
+                  <div class="step-visual proof-visual">
+                    <div class="proof-header"><span>DELIVERY CHECK</span><span class="proof-pill">IN PROGRESS</span></div>
+                    <div class="proof-line"><span class="proof-mark done">✓</span><span>Acceptance criteria</span><b>2 / 2</b></div>
+                    <div class="proof-line"><span class="proof-mark done">✓</span><span>Functionality check</span><b>Passed</b></div>
+                    <div class="proof-line"><span class="proof-mark pending">·</span><span>Review evidence</span><b>Current</b></div>
+                    <div class="proof-line"><span class="proof-mark pending">·</span><span>Worktree fingerprint</span><b>Matched</b></div>
+                    <div class="proof-footer"><span>READY WHEN THE EVIDENCE IS.</span><span class="proof-lock">⌑</span></div>
+                  </div>
+                </div>
+              </article>
+            </div>
+          </div>
+          <div class="story-progress" aria-hidden="true"><i></i></div>
+        </div>
+      </section>
+
+      <section class="toolkit-stage" id="toolkit" aria-labelledby="capabilities-title" data-header-theme="dark">
+        <div class="toolkit-viewport">
+          <div class="toolkit">
+            <div class="toolkit-intro">
+              <h2 id="capabilities-title"><span>designed to stay,</span> <em>out of the way.</em></h2>
+            </div>
+            <div class="capability-grid">
+              <article class="capability-card">
+                <span class="capability-index">A / 01</span>
+                <h3>Context with a ceiling.</h3><p>Text search and syntax-aware symbols surface the files that matter. A clear byte budget helps keep a focused prompt focused all the way through implementation.</p>
+                <span class="capability-tag">TREE-SITTER · SQLITE · FTS5</span>
+              </article>
+              <article class="capability-card">
+                <span class="capability-index">A / 02</span>
+                <h3>Scope you can see.</h3><p>Record the paths a task is expected to touch, then compare them with the actual Git diff. Unexpected changes become a conversation, not a surprise at the end.</p>
+                <span class="capability-tag">GIT-AWARE · EXPLICIT</span>
+              </article>
+              <article class="capability-card">
+                <span class="capability-index">A / 03</span>
+                <h3>Proof that stays current.</h3><p>Checks, acceptance mappings, reviews, and delivery receipts are linked to the task and current worktree. Change an input and the evidence has to earn its way back.</p>
+                <span class="capability-tag">FINGERPRINTED · REPEATABLE</span>
+              </article>
+              <article class="capability-card">
+                <span class="capability-index">A / 04</span>
+                <h3>Your project stays yours.</h3><p>Task state, source context, and the index live beside the project in local state. No provider key, remote workspace, or always-on service is needed from Axiom.</p>
+                <span class="capability-tag">LOCAL-FIRST · NO EXTRA SERVICE</span>
+              </article>
+            </div>
+          </div>
+          <div class="story-progress" aria-hidden="true"><i></i></div>
+        </div>
+      </section>
+
+      <section class="evidence" id="evidence" aria-labelledby="evidence-title" data-header-theme="dark">
+        <div class="evidence-intro" aria-hidden="true">
+          <div class="evidence-window"><div class="evidence-word">THE EVIDENCE</div></div>
+        </div>
+        <div class="evidence-content" id="evidence-results">
+          <header class="evidence-heading">
+            <h2 id="evidence-title">Less overhead.<br><span class="serif-italic">Same checks.</span></h2>
+            <p>Three bug fixes and a browser app, replayed from the same starting point. Each workflow received the same prepared change and faced the same independent checks.</p>
+          </header>
+          <div class="evidence-results">
+            <article>
+              <h3>Three boundary cases</h3>
+              <div class="benchmark-lead">
+                <div class="benchmark-stat"><strong>36<span>/36</span></strong><small>verified bug-fix replays per tool</small></div>
+                <div class="benchmark-stat"><strong>84.1<span>%</span></strong><small>largest reduction in workflow-context tokens vs. OpenSpec</small></div>
+              </div>
+              <p>One fix handled a collection at exactly its capacity. Another normalized whitespace. The third preserved an explicit zero retry delay. Axiom, Superpowers and OpenSpec each passed all twelve runs of every case.</p>
+            </article>
+            <article>
+              <h3>What went into context</h3>
+              <p>Axiom used 2,733?2,782 workflow-context tokens per case. That was 62.3?62.9% fewer than Superpowers and 83.9?84.1% fewer than OpenSpec. Superpowers recorded the shortest local median runtime across the three cases.</p>
+          <figure class="benchmark-figure">
+            <img src="../assets/axiom-benchmark.webp" width="1440" height="906" alt="Axiom, Superpowers, and OpenSpec benchmark comparison: local runtime, workflow-context tokens, and verified replay counts across three tiny bug fixes." loading="lazy" decoding="async">
+            <figcaption><span>Three tiny fixes · 12 runs per tool and case</span><span>Local workflow replay · provider calls excluded</span></figcaption>
+          </figure>
+            </article>
+            <article>
+              <h3>A working browser app</h3>
+              <p>The next replay added a task list with local storage. Independent Chromium checks exercised adding, completing, reopening, filtering and deleting tasks. All three workflows passed six of six runs and produced identical app files.</p>
+              <table class="evidence-table">
+                <caption>Browser app replay results</caption>
+                <thead><tr><th scope="col">Workflow</th><th scope="col">Context tokens</th><th scope="col">Local median</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Axiom</th><td>2,719</td><td>1.192 s</td></tr>
+                  <tr><th scope="row">Superpowers</th><td>15,387</td><td>1.047 s</td></tr>
+                  <tr><th scope="row">OpenSpec</th><td>17,257</td><td>2.724 s</td></tr>
+                </tbody>
+              </table>
+            </article>
+            <article>
+              <h3>How to read the numbers</h3>
+              <p>Token counts cover the selected workflow instructions, normalized CLI output and documents authored during each replay. The timer covers local execution. Live model latency, provider billing and independent coding success were outside the experiment.</p>
+              <div class="evidence-links">
+                <a href="https://github.com/shashwatraajsingh/Axiom/actions/runs/47323617582">Bug-fix run samples &nearr;</a>
+                <a href="https://github.com/shashwatraajsingh/Axiom/actions/runs/47518990117">Browser run samples &nearr;</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <footer class="finale" id="footer" data-header-theme="light">
+      <div class="finale-window">
+        <div class="finale-surface">
+          <div class="finale-mark" aria-hidden="true"></div>
+          <div class="finale-copy">
+            <h2>Keep receipts.</h2>
+            <button class="finale-download" type="button" disabled>
+              Download soon <span aria-hidden="true">&darr;</span>
+            </button>
+          </div>
+          <div class="finale-imprint">
+            <span>&copy; 2026 <b>AXIOM&trade;</b></span>
+            <a href="https://github.com/shashwatraajsingh/Axiom">GitHub &nearr;</a>
+            <a class="glass-top" href="#top" aria-label="Back to top"><span aria-hidden="true">&uarr;</span></a>
+          </div>
+        </div>
+      </div>
+      <svg width="0" height="0" aria-hidden="true" class="glass-filter">
+        <filter id="glass-refraction" x="-10%" y="-20%" width="120%" height="140%">
+          <feTurbulence type="fractalNoise" baseFrequency=".014 .032" numOctaves="2" result="ripple"/>
+          <feDisplacementMap in="SourceGraphic" in2="ripple" scale="9" xChannelSelector="R" yChannelSelector="G"/>
+        </filter>
+      </svg>
+    </footer>
+  </body>
+</html>

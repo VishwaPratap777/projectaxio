@@ -1,5 +1,6 @@
 <div align="center">
-  <img src="assets/axiom-readme-banner.png" alt="Axiom. Less context. Better code." width="900">
+  <img src="website/mark.svg" alt="Axiom" width="72">
+  <p><strong>Axiom.</strong> Less context. Better code.</p>
 </div>
 
 <div align="center">
@@ -35,6 +36,12 @@ axiom install both
 ```
 
 Start a fresh session in that repository. Use **`$axiom` in Codex** or **`/axiom` in Claude Code**, then describe the change. For a single host, use `axiom install codex` or `axiom install claude`. Both hosts share the Rust CLI and task state under `.devflow/`.
+
+### Project website
+
+A standalone project website preview lives in [`website/`](website/). Preview it from the repository root with `python -m http.server 8000`, then open [http://localhost:8000/website/](http://localhost:8000/website/). It is a static introduction and product story; download links will be added when distribution is ready. Mango Grotesque is bundled with its license; Inter and desktop smooth scrolling load from external CDNs, with system-font and browser-scroll fallbacks.
+
+The site source and its feature-aligned change history are in [website/](website/) and [CHANGELOG.md](CHANGELOG.md).
 
 ## From task to delivery
 
